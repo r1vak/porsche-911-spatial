@@ -1,0 +1,1295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>" />
+  <title>Nano Banana 3 — Porsche 911 Spatial 3D</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #0A0C10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    #stage {
+      position: relative;
+      width: 1080px;
+      height: 1350px;
+      overflow: hidden;
+      background: #0A0C10;
+      transform-origin: center center;
+      will-change: transform;
+    }
+
+    #gl {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1350px;
+      display: block;
+    }
+
+    /* Whisper-quiet single editorial top line — zero boxes, zero pills, zero dots */
+    #hud {
+      position: absolute;
+      top: 32px;
+      left: 86px;
+      right: 86px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      pointer-events: none;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", "Inter", sans-serif;
+      font-size: 22px;
+      line-height: 1;
+      letter-spacing: -0.014em;
+      z-index: 10;
+      user-select: none;
+    }
+
+    .hud-brand {
+      font-weight: 500;
+      letter-spacing: -0.018em;
+    }
+
+    .hud-phase {
+      position: relative;
+      height: 24px;
+      min-width: 240px;
+      text-align: right;
+      font-weight: 400;
+      letter-spacing: 0.002em;
+    }
+
+    .hud-phase span {
+      position: absolute;
+      right: 0;
+      top: 0;
+      white-space: nowrap;
+      will-change: opacity, transform;
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="gl" width="1080" height="1350"></canvas>
+    <header id="hud" aria-label="Scene caption">
+      <div class="hud-brand" id="hudBrand">Nano Banana 3</div>
+      <div class="hud-phase" id="hudPhase">
+        <span id="phaseFlat">Flat image</span>
+        <span id="phaseSpatial" style="opacity:0">Spatial 3D layers</span>
+      </div>
+    </header>
+  </div>
+
+  <script type="module">
+    import * as THREE from '../node_modules/three/build/three.module.js';
+
+    // =========================================================================
+    // 1. LOGICAL VIEWPORT & DETERMINISTIC PRNG
+    // =========================================================================
+    const LOGICAL_W = 1080;
+    const LOGICAL_H = 1350;
+    const ASPECT = LOGICAL_W / LOGICAL_H; // 0.8 (exact 4:5)
+    const DURATION_SEC = 12.0;
+    const IS_EXPORT = new URLSearchParams(window.location.search).get('export') === '1';
+
+    const stageEl = document.getElementById('stage');
+    const canvasEl = document.getElementById('gl');
+    const hudBrandEl = document.getElementById('hudBrand');
+    const phaseFlatEl = document.getElementById('phaseFlat');
+    const phaseSpatialEl = document.getElementById('phaseSpatial');
+
+    function fitStagePreview() {
+      if (IS_EXPORT) {
+        stageEl.style.transform = 'none';
+        return;
+      }
+      const scale = Math.min(window.innerWidth / LOGICAL_W, window.innerHeight / LOGICAL_H);
+      stageEl.style.transform = `scale(${scale})`;
+    }
+    fitStagePreview();
+    window.addEventListener('resize', fitStagePreview);
+
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0;
+        a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    const clamp = (v, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, v));
+    const phase = (t, start, end) => clamp((t - start) / (end - start), 0, 1);
+    const smoothstep = (e0, e1, x) => {
+      const k = clamp((x - e0) / (e1 - e0), 0, 1);
+      return k * k * (3 - 2 * k);
+    };
+    const smootherstep = (e0, e1, x) => {
+      const k = clamp((x - e0) / (e1 - e0), 0, 1);
+      return k * k * k * (k * (k * 6 - 15) + 10);
+    };
+    const easeInOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+
+    // =========================================================================
+    // 2. RENDERER, SCENE, CAMERA & EXACT FRUSTUM-MATCHED DEPTH MATH
+    // =========================================================================
+    const renderer = new THREE.WebGLRenderer({
+      canvas: canvasEl,
+      antialias: true,
+      alpha: false,
+      powerPreference: 'high-performance',
+      preserveDrawingBuffer: IS_EXPORT,
+    });
+    renderer.setPixelRatio(IS_EXPORT ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(LOGICAL_W, LOGICAL_H, false);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.AgXToneMapping;
+    renderer.toneMappingExposure = 1.0;
+
+    const scene = new THREE.Scene();
+    const STUDIO_BG_HEX = 0x0A0C10;
+    scene.background = new THREE.Color(STUDIO_BG_HEX);
+    scene.fog = new THREE.FogExp2(STUDIO_BG_HEX, 0.036);
+
+    const FOV = 30;
+    const camera = new THREE.PerspectiveCamera(FOV, ASPECT, 0.1, 100);
+
+    // Exact frustum-matched projection math:
+    // A plane at z = 0 of height H_BASE = 4.0, width W_BASE = 3.2 fills 100% of the viewport
+    // from camera = (0, 0, CAM_Z_BASE).
+    // Any plane i at z_i scaled by S_i = (CAM_Z_BASE - z_i) / CAM_Z_BASE projects identically
+    // pixel-for-pixel at camera = (0, 0, CAM_Z_BASE)!
+    const H_BASE = 4.0;
+    const W_BASE = 3.2; // exact 4:5
+    const CAM_Z_BASE = (H_BASE * 0.5) / Math.tan(THREE.MathUtils.degToRad(FOV * 0.5)); // 7.464101615...
+
+    const Z_BG = -1.65;
+    const Z_TYPE = -0.35;
+    const Z_CAR = 0.75;
+    const Z_PIVOT = -0.65; // weighted sculpture pivot for balanced left/right orbit framing
+    const R_BASE = CAM_Z_BASE - Z_PIVOT; // 8.114101615...
+
+    const scaleAtZ = (z) => (CAM_Z_BASE - z) / CAM_Z_BASE;
+    const S_BG = scaleAtZ(Z_BG);
+    const S_TYPE = scaleAtZ(Z_TYPE);
+    const S_CAR = scaleAtZ(Z_CAR);
+
+    const FLOOR_Y = -2.68; // safely beneath BG bottom edge (-2.442) and outside t=0 frustum
+
+    // =========================================================================
+    // 3. PROCEDURAL HIGH-CONTRAST STUDIO IBL (PMREMGenerator) + STUDIO LIGHTS
+    // =========================================================================
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    pmremGenerator.compileEquirectangularShader();
+
+    function buildStudioEnvironment() {
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0x06080B);
+
+      // Overhead softbox lightformer strip (cool architectural daylight)
+      const topStrip = new THREE.Mesh(
+        new THREE.PlaneGeometry(16, 4.2),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(0xE6EEF8).multiplyScalar(2.4), side: THREE.DoubleSide })
+      );
+      topStrip.position.set(0, 7.5, -0.5);
+      topStrip.rotation.x = Math.PI / 2;
+      envScene.add(topStrip);
+
+      // Front-left warm-neutral key lightformer panel
+      const keyPanel = new THREE.Mesh(
+        new THREE.PlaneGeometry(6.5, 9.0),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(0xF6EFE6).multiplyScalar(1.9), side: THREE.DoubleSide })
+      );
+      keyPanel.position.set(-8.5, 2.2, 4.5);
+      keyPanel.lookAt(0, 0, 0);
+      envScene.add(keyPanel);
+
+      // Back-right crisp silver rim lightformer strip
+      const rimStrip = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.4, 10.0),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(0xB8D0EE).multiplyScalar(2.8), side: THREE.DoubleSide })
+      );
+      rimStrip.position.set(9.0, 2.5, -5.5);
+      rimStrip.lookAt(0, 0, 0);
+      envScene.add(rimStrip);
+
+      // Low horizon studio bounce strip (adds polished floor reflection depth)
+      const horizonStrip = new THREE.Mesh(
+        new THREE.PlaneGeometry(20, 1.4),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(0x7C8FA6).multiplyScalar(0.95), side: THREE.DoubleSide })
+      );
+      horizonStrip.position.set(0, 0.2, -10.5);
+      envScene.add(horizonStrip);
+
+      // Dark negative-fill panel on right-front for studio contrast
+      const negFill = new THREE.Mesh(
+        new THREE.PlaneGeometry(10, 10),
+        new THREE.MeshBasicMaterial({ color: 0x050608, side: THREE.DoubleSide })
+      );
+      negFill.position.set(8.5, 0.5, 5.5);
+      negFill.lookAt(0, 0, 0);
+      envScene.add(negFill);
+
+      const rt = pmremGenerator.fromScene(envScene, 0.035);
+      // Dispose temporary envScene resources
+      envScene.traverse((obj) => {
+        if (obj.isMesh) {
+          obj.geometry.dispose();
+          obj.material.dispose();
+        }
+      });
+      return rt;
+    }
+
+    const studioEnvRT = buildStudioEnvironment();
+    scene.environment = studioEnvRT.texture;
+
+    // Subtle real lights for the PBR studio floor & anodized metallic frames
+    const keyLight = new THREE.DirectionalLight(0xF5EFE8, 1.5);
+    keyLight.position.set(-6, 8, 6);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xB6CEE8, 1.15);
+    rimLight.position.set(7, 4.5, -5);
+    scene.add(rimLight);
+
+    const redBounceLight = new THREE.PointLight(0xD8291E, 0.0, 12.0, 1.8);
+    redBounceLight.position.set(0, -0.4, Z_TYPE);
+    scene.add(redBounceLight);
+
+    // =========================================================================
+    // 4. DARK POLISHED REFLECTIVE STUDIO FLOOR + DYNAMIC REFLECTION POOL
+    // =========================================================================
+    function createFloorRoughnessTexture() {
+      const size = 512;
+      const c = document.createElement('canvas');
+      c.width = size;
+      c.height = size;
+      const ctx = c.getContext('2d');
+      const rng = mulberry32(42911);
+
+      ctx.fillStyle = '#525252';
+      ctx.fillRect(0, 0, size, size);
+
+      // Large subtle honed-basalt tonal clouds
+      for (let i = 0; i < 160; i++) {
+        const x = rng() * size;
+        const y = rng() * size;
+        const r = 28 + rng() * 96;
+        const v = Math.floor(62 + rng() * 58);
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, `rgba(${v},${v},${v},0.16)`);
+        g.addColorStop(1, `rgba(${v},${v},${v},0)`);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Fine subtle directional micro-grain
+      for (let i = 0; i < 650; i++) {
+        const x = rng() * size;
+        const y = rng() * size;
+        const len = 18 + rng() * 70;
+        const v = Math.floor(55 + rng() * 65);
+        ctx.strokeStyle = `rgba(${v},${v},${v},0.08)`;
+        ctx.lineWidth = 1 + rng() * 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + len, y + (rng() - 0.5) * 4);
+        ctx.stroke();
+      }
+
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(4, 4);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    const floorRoughnessMap = createFloorRoughnessTexture();
+    const floorGeo = new THREE.PlaneGeometry(110, 110);
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0x0B0E14,
+      roughness: 0.38,
+      metalness: 0.56,
+      roughnessMap: floorRoughnessMap,
+      envMapIntensity: 1.25,
+    });
+    const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+    floorMesh.rotation.x = -Math.PI / 2;
+    floorMesh.position.set(0, FLOOR_Y, Z_PIVOT);
+    floorMesh.renderOrder = 1;
+    scene.add(floorMesh);
+
+    // Subtle soft reflected light pool directly underneath the 3 floating plates
+    const floorPoolUniforms = {
+      uReveal: { value: 0.0 },
+      uRedMix: { value: 0.0 },
+      uAzimuth: { value: 0.0 },
+    };
+    const floorPoolMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: floorPoolUniforms,
+      vertexShader: /* glsl */ `
+        varying vec2 vWorldXZ;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldXZ = wp.xz;
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uReveal;
+        uniform float uRedMix;
+        uniform float uAzimuth;
+        varying vec2 vWorldXZ;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
+        float valueNoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          float a = hash21(i);
+          float b = hash21(i + vec2(1.0, 0.0));
+          float c = hash21(i + vec2(0.0, 1.0));
+          float d = hash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+        }
+
+        void main() {
+          if (uReveal < 0.001) discard;
+
+          vec2 p = vWorldXZ;
+          // Subtle honed stone roughness modulation in the reflection
+          float micro = 0.82 + 0.18 * valueNoise(p * 3.8) + 0.10 * valueNoise(p * 11.5);
+
+          // 1. Soft cool studio sky / asphalt reflection band beneath Layer 01 (BG, z = -1.65)
+          vec2 dBg = vec2(p.x / 2.35, (p.y - (-1.65)) / 1.05);
+          float bgBand = exp(-dot(dBg, dBg) * 1.65);
+          vec3 bgCol = vec3(0.16, 0.19, 0.23) * bgBand * 0.42;
+
+          // 2. Soft dark-slate -> Porsche Signal Red reflection pool beneath Layer 02 (911, z = -0.35)
+          vec2 dType = vec2(p.x / 1.75, (p.y - (-0.35)) / 0.78);
+          float typeBand = exp(-dot(dType, dType) * 2.15);
+          // Broad secondary crimson floor wash when 911 glows red
+          vec2 dRedWide = vec2(p.x / 3.0, (p.y - (-0.35)) / 1.9);
+          float redWide = exp(-dot(dRedWide, dRedWide) * 1.55);
+          vec3 typeNeutral = vec3(0.08, 0.10, 0.13) * typeBand * 0.24;
+          vec3 typeRed = vec3(0.76, 0.085, 0.055) * (typeBand * 0.36 + redWide * 0.10);
+          vec3 typeCol = mix(typeNeutral, typeRed, uRedMix);
+
+          // 3. Soft silver-metallic sheen pool beneath Layer 03 (Porsche, z = +0.75)
+          vec2 dCar = vec2((p.x - 0.05) / 1.55, (p.y - 0.75) / 0.72);
+          float carBand = exp(-dot(dCar, dCar) * 2.1);
+          vec3 carCol = vec3(0.24, 0.27, 0.31) * carBand * 0.34;
+
+          // 4. Overall architectural studio softbox ambient pool on floor
+          vec2 dPool = vec2(p.x / 4.8, (p.y - (-0.55)) / 3.6);
+          float pool = exp(-dot(dPool, dPool) * 1.15);
+          vec3 studioAmbient = vec3(0.055, 0.068, 0.088) * pool;
+
+          // Gentle grazing reflection boost when looking along angle
+          float angleBoost = 0.78 + 0.22 * abs(sin(uAzimuth));
+          vec3 col = (bgCol + typeCol + carCol + studioAmbient) * micro * angleBoost * uReveal;
+
+          // Radial fade to guarantee zero quad edge visibility
+          float edgeFade = smoothstep(7.2, 2.2, length(p - vec2(0.0, -0.55)));
+          col *= edgeFade;
+
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const floorPoolMesh = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), floorPoolMat);
+    floorPoolMesh.rotation.x = -Math.PI / 2;
+    floorPoolMesh.position.set(0, FLOOR_Y + 0.004, Z_PIVOT);
+    floorPoolMesh.renderOrder = 2;
+    scene.add(floorPoolMesh);
+
+    // =========================================================================
+    // 5. SHARED GLSL COLOR UTILITIES (EXACT sRGB <-> LINEAR, FRINGE-FREE)
+    // =========================================================================
+    const GLSL_COLOR_UTILS = /* glsl */ `
+      vec3 srgbToLinear(vec3 c) {
+        return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+      }
+      vec3 linearToSrgb(vec3 c) {
+        c = max(c, vec3(0.0));
+        return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
+      }
+      // Preserves base photography 1:1 when addLin == 0 while silkily rolling off specular sheen
+      vec3 addSpecularSilky(vec3 baseLin, vec3 addLin) {
+        vec3 headroom = max(vec3(1.0) - baseLin, vec3(0.05));
+        return baseLin + addLin / (vec3(1.0) + addLin / (headroom * 1.35 + vec3(0.16)));
+      }
+    `;
+
+    // =========================================================================
+    // 6. THE 3 FRUSTUM-MATCHED 4K SPATIAL PLATES + GLASS MOUNTS
+    // =========================================================================
+    const sharedUniforms = {
+      uReveal: { value: 0.0 },        // 0 at flat t=0, 1 when clearly off-axis in 3D space
+      uAzimuth: { value: 0.0 },       // signed camera azimuth in radians
+      uElevation: { value: 0.0 },     // signed camera elevation in radians
+      uShadowStrength: { value: 1.0 },// 1 at flat t=0, dissolves to 0 off-axis revealing spotless asphalt
+      uRedMix: { value: 0.0 },        // Porsche Signal Red (#C8281E) blend on Layer 02
+      uTime: { value: 0.0 },          // normalized loop time [0, 1]
+    };
+
+    // Helper: creates a physical architectural double-edge optical glass rim around a plate
+    function createGlassFrame(width, height, renderOrder, accentTint = 0xDCE5F0) {
+      const group = new THREE.Group();
+      const hw = width * 0.5;
+      const hh = height * 0.5;
+      const thick = 0.022; // subtle physical crystal thickness (22mm feel)
+
+      // Front and rear perimeter hairline segments + 4 depth corner posts
+      const verts = [];
+      const addRect = (z) => {
+        verts.push(
+          -hw, -hh, z,  hw, -hh, z,
+           hw, -hh, z,  hw,  hh, z,
+           hw,  hh, z, -hw,  hh, z,
+          -hw,  hh, z, -hw, -hh, z
+        );
+      };
+      addRect(0.002);
+      addRect(-thick);
+
+      // 4 crisp depth connectors at corners
+      verts.push(
+        -hw, -hh, 0.002, -hw, -hh, -thick,
+         hw, -hh, 0.002,  hw, -hh, -thick,
+         hw,  hh, 0.002,  hw,  hh, -thick,
+        -hw,  hh, 0.002, -hw,  hh, -thick
+      );
+
+      // Directional brightness attribute (top-left studio key brighter, bottom-right softer)
+      const rimGeo = new THREE.BufferGeometry();
+      rimGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+
+      const rimMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+        uniforms: {
+          uReveal: sharedUniforms.uReveal,
+          uAzimuth: sharedUniforms.uAzimuth,
+          uRedMix: sharedUniforms.uRedMix,
+          uColor: { value: new THREE.Color(accentTint) },
+          uIsRedLayer: { value: 0.0 },
+          uHalfSize: { value: new THREE.Vector2(hw, hh) },
+        },
+        vertexShader: /* glsl */ `
+          varying vec3 vLocalPos;
+          void main() {
+            vLocalPos = position;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uReveal;
+          uniform float uAzimuth;
+          uniform float uRedMix;
+          uniform vec3 uColor;
+          uniform float uIsRedLayer;
+          uniform vec2 uHalfSize;
+          varying vec3 vLocalPos;
+
+          void main() {
+            if (uReveal < 0.002) discard;
+            vec2 n = vLocalPos.xy / uHalfSize; // [-1, 1]
+            // Studio key light emphasis on top-left & camera-facing side
+            float keyBias = 0.56 + 0.34 * smoothstep(-1.1, 1.1, -n.x * 0.65 + n.y * 0.75);
+            // Subtle traveling specular glint along the aluminum/glass edge
+            float sweep = exp(-pow((n.x * 0.7 - n.y * 0.45) - sin(uAzimuth) * 0.9, 2.0) * 3.8);
+            // Back glass edge slightly softer than front edge
+            float zWeight = mix(0.45, 1.0, step(-0.005, vLocalPos.z));
+
+            vec3 baseCol = uColor;
+            if (uIsRedLayer > 0.5) {
+              vec3 redRim = vec3(0.96, 0.32, 0.25);
+              baseCol = mix(baseCol, redRim, uRedMix * 0.34);
+            }
+            vec3 finalCol = mix(baseCol, vec3(1.0), sweep * 0.55);
+            float alpha = uReveal * zWeight * (0.28 * keyBias + 0.34 * sweep);
+            gl_FragColor = vec4(finalCol, clamp(alpha, 0.0, 0.78));
+          }
+        `,
+      });
+
+      const lines = new THREE.LineSegments(rimGeo, rimMat);
+      lines.renderOrder = renderOrder;
+      group.add(lines);
+
+      // Subtle architectural corner L-ticks (precision machined registration marks)
+      const tickLen = Math.min(width, height) * 0.042;
+      const tickVerts = [
+        // Top-left
+        -hw, hh - tickLen, 0.004, -hw, hh, 0.004,
+        -hw, hh, 0.004, -hw + tickLen, hh, 0.004,
+        // Top-right
+        hw - tickLen, hh, 0.004, hw, hh, 0.004,
+        hw, hh, 0.004, hw, hh - tickLen, 0.004,
+        // Bottom-left
+        -hw, -hh + tickLen, 0.004, -hw, -hh, 0.004,
+        -hw, -hh, 0.004, -hw + tickLen, -hh, 0.004,
+        // Bottom-right
+        hw - tickLen, -hh, 0.004, hw, -hh, 0.004,
+        hw, -hh, 0.004, hw, -hh + tickLen, 0.004,
+      ];
+      const tickGeo = new THREE.BufferGeometry();
+      tickGeo.setAttribute('position', new THREE.Float32BufferAttribute(tickVerts, 3));
+      const tickMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+        uniforms: {
+          uReveal: sharedUniforms.uReveal,
+          uRedMix: sharedUniforms.uRedMix,
+          uIsRedLayer: rimMat.uniforms.uIsRedLayer,
+        },
+        vertexShader: /* glsl */ `
+          void main() {
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uReveal;
+          uniform float uRedMix;
+          uniform float uIsRedLayer;
+          void main() {
+            if (uReveal < 0.002) discard;
+            vec3 c = vec3(0.92, 0.95, 0.99);
+            if (uIsRedLayer > 0.5) {
+              c = mix(c, vec3(1.0, 0.62, 0.55), uRedMix * 0.55);
+            }
+            gl_FragColor = vec4(c, uReveal * 0.72);
+          }
+        `,
+      });
+      const ticks = new THREE.LineSegments(tickGeo, tickMat);
+      ticks.renderOrder = renderOrder + 1;
+      group.add(ticks);
+
+      return { group, rimMat, tickMat };
+    }
+
+    // Helper: whisper-subtle optical crystal glass sheet behind transparent cutout layers
+    function createGlassSubstrate(width, height, renderOrder, isRedLayer = 0.0) {
+      const geo = new THREE.PlaneGeometry(width, height);
+      const mat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+        uniforms: {
+          uReveal: sharedUniforms.uReveal,
+          uAzimuth: sharedUniforms.uAzimuth,
+          uRedMix: sharedUniforms.uRedMix,
+          uIsRedLayer: { value: isRedLayer },
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uReveal;
+          uniform float uAzimuth;
+          uniform float uRedMix;
+          uniform float uIsRedLayer;
+          varying vec2 vUv;
+
+          void main() {
+            if (uReveal < 0.002) discard;
+
+            // Optical anti-reflective crystal: 100% clear in the center so layers behind
+            // NEVER get milky/washed-out — ONLY beveled perimeter edge refraction + razor-thin sheen!
+            vec2 edgeDist = min(vUv, 1.0 - vUv);
+            float minEdge = min(edgeDist.x, edgeDist.y);
+            float border = 1.0 - smoothstep(0.0, 0.011, minEdge);
+            float innerLip = (1.0 - smoothstep(0.0, 0.032, minEdge)) * 0.14;
+
+            // Delicate crisp diagonal studio softbox reflection streak across the crystal pane
+            float diag = vUv.x * 0.78 + vUv.y * 0.42;
+            float glintPos = 0.52 + sin(uAzimuth) * 0.42;
+            float glint = exp(-pow(diag - glintPos, 2.0) * 65.0) * 0.024;
+            float glint2 = exp(-pow(diag - (glintPos - 0.14), 2.0) * 180.0) * 0.018;
+
+            float bodyAlpha = border * 0.085 + innerLip * 0.08 + glint + glint2;
+            vec3 glassCol = mix(vec3(0.78, 0.85, 0.94), vec3(0.98, 0.99, 1.0), clamp(border * 0.7 + (glint + glint2) * 14.0, 0.0, 1.0));
+
+            if (uIsRedLayer > 0.5) {
+              vec3 crimsonTint = vec3(0.90, 0.18, 0.13);
+              glassCol = mix(glassCol, crimsonTint, uRedMix * border * 0.42);
+              bodyAlpha += uRedMix * border * 0.025;
+            }
+
+            gl_FragColor = vec4(glassCol, bodyAlpha * uReveal);
+          }
+        `,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.z = -0.004;
+      mesh.renderOrder = renderOrder;
+      return mesh;
+    }
+
+    // Placeholders filled once 4K textures finish decoding
+    let bgMat, typeMat, carMat;
+
+    const layersRoot = new THREE.Group();
+    scene.add(layersRoot);
+
+    const bgGroup = new THREE.Group();
+    bgGroup.position.set(0, 0, Z_BG);
+    layersRoot.add(bgGroup);
+
+    const typeGroup = new THREE.Group();
+    typeGroup.position.set(0, 0, Z_TYPE);
+    layersRoot.add(typeGroup);
+
+    const carGroup = new THREE.Group();
+    carGroup.position.set(0, 0, Z_CAR);
+    layersRoot.add(carGroup);
+
+    const bgFrame = createGlassFrame(W_BASE * S_BG, H_BASE * S_BG, 12, 0xCED9E8);
+    bgGroup.add(bgFrame.group);
+
+    const typeGlass = createGlassSubstrate(W_BASE * S_TYPE, H_BASE * S_TYPE, 18, 1.0);
+    typeGroup.add(typeGlass);
+    const typeFrame = createGlassFrame(W_BASE * S_TYPE, H_BASE * S_TYPE, 22, 0xDCE5F0);
+    typeFrame.rimMat.uniforms.uIsRedLayer.value = 1.0;
+    typeGroup.add(typeFrame.group);
+
+    const carGlass = createGlassSubstrate(W_BASE * S_CAR, H_BASE * S_CAR, 28, 0.0);
+    carGroup.add(carGlass);
+    const carFrame = createGlassFrame(W_BASE * S_CAR, H_BASE * S_CAR, 32, 0xE6EEF8);
+    carGroup.add(carFrame.group);
+
+    // =========================================================================
+    // 7. 3D VOLUMETRIC ALPINE MIST / DUST PARTICLES (3 TRUE DEPTH STRATA)
+    // =========================================================================
+    function createVolumetricStratum(seed, count, zMin, zMax, renderOrder, redPickup = 0.0) {
+      const rng = mulberry32(seed);
+      const positions = new Float32Array(count * 3);
+      const seeds = new Float32Array(count * 3); // phase, size, alphaWeight
+
+      for (let i = 0; i < count; i++) {
+        // Distributed cleanly around and between the 3D plates
+        const z = zMin + rng() * (zMax - zMin);
+        const s = scaleAtZ(z);
+        const spreadX = W_BASE * s * 0.72;
+        const spreadY = H_BASE * s * 0.56;
+        positions[i * 3 + 0] = (rng() * 2 - 1) * spreadX;
+        positions[i * 3 + 1] = (rng() * 2 - 1) * spreadY;
+        positions[i * 3 + 2] = z;
+
+        seeds[i * 3 + 0] = rng() * Math.PI * 2;        // deterministic periodic drift phase
+        seeds[i * 3 + 1] = 0.55 + Math.pow(rng(), 1.8) * 1.65; // size variation
+        seeds[i * 3 + 2] = 0.35 + rng() * 0.65;        // alpha variation
+      }
+
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 3));
+
+      const mat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        depthTest: true,
+        toneMapped: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: {
+          uTime: sharedUniforms.uTime,
+          uReveal: sharedUniforms.uReveal,
+          uRedMix: sharedUniforms.uRedMix,
+          uRedPickup: { value: redPickup },
+          uPixelRatio: { value: renderer.getPixelRatio() },
+        },
+        vertexShader: /* glsl */ `
+          attribute vec3 aSeed;
+          uniform float uTime;
+          uniform float uReveal;
+          uniform float uPixelRatio;
+          varying float vAlpha;
+          varying float vPhase;
+
+          void main() {
+            float tau = 6.28318530718;
+            float ph = aSeed.x;
+            // Strictly periodic 12s drift so t=0.000 and t=1.000 are pixel-identical
+            vec3 pos = position;
+            pos.x += sin(tau * uTime + ph) * 0.065;
+            pos.y += cos(tau * uTime + ph * 1.37) * 0.055;
+            pos.z += sin(tau * uTime + ph * 0.73) * 0.04;
+
+            vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+            gl_Position = projectionMatrix * mvPos;
+
+            float dist = max(-mvPos.z, 1.0);
+            float baseSize = mix(11.0, 24.0, uReveal) * aSeed.y;
+            gl_PointSize = clamp((baseSize * uPixelRatio) * (8.5 / dist), 1.5, 30.0);
+
+            // Whisper-subtle atmospheric depth motes (never snowy dots)
+            vAlpha = aSeed.z * mix(0.035, 0.175, uReveal);
+            vPhase = ph;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uRedMix;
+          uniform float uRedPickup;
+          varying float vAlpha;
+          varying float vPhase;
+
+          void main() {
+            vec2 c = gl_PointCoord - 0.5;
+            float r2 = dot(c, c);
+            if (r2 > 0.25) discard;
+
+            // Ultra-soft Gaussian Alpine mist mote
+            float soft = exp(-r2 * 13.5) * smoothstep(0.25, 0.06, r2);
+            vec3 coolMist = vec3(0.76, 0.83, 0.92);
+            vec3 crimsonMist = vec3(0.90, 0.18, 0.12);
+            float tintAmt = uRedMix * uRedPickup * (0.45 + 0.55 * sin(vPhase));
+            vec3 col = mix(coolMist, crimsonMist, clamp(tintAmt, 0.0, 0.85));
+
+            gl_FragColor = vec4(col * soft * vAlpha, 1.0);
+          }
+        `,
+      });
+
+      const pts = new THREE.Points(geo, mat);
+      pts.renderOrder = renderOrder;
+      scene.add(pts);
+      return pts;
+    }
+
+    // 3 real 3D strata genuinely suspended between BG, 911, and Porsche
+    createVolumetricStratum(91101, 68, Z_BG + 0.14, Z_TYPE - 0.12, 14, 0.45);
+    createVolumetricStratum(91102, 62, Z_TYPE + 0.12, Z_CAR - 0.12, 24, 0.85);
+    createVolumetricStratum(91103, 42, Z_CAR + 0.14, Z_CAR + 0.85, 34, 0.20);
+
+    // =========================================================================
+    // 8. 4K TEXTURE LOADING (FRINGE-FREE PREMULTIPLIED UPLOAD + HIGH ANISOTROPY)
+    // =========================================================================
+    const maxAnisotropy = Math.min(renderer.capabilities.getMaxAnisotropy(), 16);
+
+    function loadImage(url) {
+      return new Promise((resolve, reject) => {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = async () => {
+          try {
+            if (img.decode) await img.decode();
+          } catch (_) {
+            // fallback already loaded
+          }
+          resolve(img);
+        };
+        img.onerror = (err) => reject(new Error(`Failed to load ${url}: ${err}`));
+        img.src = url;
+      });
+    }
+
+    function createPhotoTexture(img, hasAlpha) {
+      const tex = new THREE.Texture(img);
+      tex.colorSpace = THREE.NoColorSpace; // exact manual sRGB->Linear in shader after fringe-free un-premultiply
+      tex.premultiplyAlpha = hasAlpha;     // eliminates ANY black/white mipmap halo on 4K PNG cutouts!
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = maxAnisotropy;
+      tex.wrapS = THREE.ClampToEdgeWrapping;
+      tex.wrapT = THREE.ClampToEdgeWrapping;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    function buildPhotoLayers(bgTex, typeTex, carTex) {
+      // --- LAYER 01: Alpine Overpass & Wet Asphalt (z = -1.65) ---
+      bgMat = new THREE.ShaderMaterial({
+        transparent: false,
+        depthWrite: true,
+        side: THREE.FrontSide,
+        toneMapped: false,
+        uniforms: {
+          uMap: { value: bgTex },
+          uShadowStrength: sharedUniforms.uShadowStrength,
+          uReveal: sharedUniforms.uReveal,
+          uAzimuth: sharedUniforms.uAzimuth,
+          uRedMix: sharedUniforms.uRedMix,
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform sampler2D uMap;
+          uniform float uShadowStrength;
+          uniform float uReveal;
+          uniform float uAzimuth;
+          uniform float uRedMix;
+          varying vec2 vUv;
+          ${GLSL_COLOR_UTILS}
+
+          void main() {
+            vec3 srgb = texture2D(uMap, vUv).rgb;
+            vec3 lin = srgbToLinear(srgb);
+
+            // Grounded contact shadow & subtle wet-asphalt reflection under the Porsche at t=0.
+            // Dissolves smoothly to 0 as camera orbits off-axis so Layer 01 shows spotless asphalt!
+            if (uShadowStrength > 0.001) {
+              // Main underbody shadow aligned to the tilted wet highway perspective
+              vec2 pMain = vUv - vec2(0.475, 0.185);
+              float ang = 0.048;
+              vec2 rMain = vec2(
+                pMain.x * cos(ang) + pMain.y * sin(ang),
+                -pMain.x * sin(ang) + pMain.y * cos(ang)
+              );
+              float underbody = exp(-dot(rMain / vec2(0.32, 0.036), rMain / vec2(0.32, 0.036)));
+
+              // Individual tire contact patches (front-left, rear-left Fuchs, rear-right)
+              vec2 pFL = (vUv - vec2(0.185, 0.202)) / vec2(0.068, 0.017);
+              vec2 pRL = (vUv - vec2(0.415, 0.165)) / vec2(0.095, 0.022);
+              vec2 pRR = (vUv - vec2(0.742, 0.184)) / vec2(0.088, 0.019);
+              float tires = max(exp(-dot(pFL, pFL)), max(exp(-dot(pRL, pRL)), exp(-dot(pRR, pRR))));
+
+              // Soft dark wet-asphalt reflection cast downward below the silhouette
+              vec2 pRefl = (vUv - vec2(0.465, 0.125)) / vec2(0.31, 0.055);
+              float wetRefl = exp(-dot(pRefl, pRefl)) * 0.28;
+
+              float occ = clamp(underbody * 0.62 + tires * 0.56 + wetRefl, 0.0, 0.80);
+              lin *= mix(1.0, 1.0 - occ, uShadowStrength);
+            }
+
+            // Subtle optical studio framing polish when off-axis (keeps photography crisp, adds gentle rim sheen)
+            if (uReveal > 0.001) {
+              // Subtle crimson ambient bounce onto the misty sky & concrete when 911 glows Signal Red
+              vec2 dRed = (vUv - vec2(0.52, 0.62)) / vec2(0.42, 0.36);
+              float redBounce = exp(-dot(dRed, dRed)) * uRedMix * uReveal * 0.085;
+              lin += vec3(0.68, 0.06, 0.04) * redBounce;
+
+              // Barely-there crisp edge studio sheen along the glass plate border
+              vec2 ed = min(vUv, 1.0 - vUv);
+              float rim = (1.0 - smoothstep(0.0, 0.007, min(ed.x, ed.y))) * uReveal * 0.16;
+              lin = addSpecularSilky(lin, vec3(0.85, 0.90, 0.98) * rim);
+            }
+
+            gl_FragColor = vec4(linearToSrgb(lin), 1.0);
+          }
+        `,
+      });
+      const bgMesh = new THREE.Mesh(new THREE.PlaneGeometry(W_BASE * S_BG, H_BASE * S_BG), bgMat);
+      bgMesh.renderOrder = 10;
+      bgGroup.add(bgMesh);
+
+      // --- LAYER 02: Giant Matte Charcoal -> Porsche Signal Red "911" (z = -0.35) ---
+      typeMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+        uniforms: {
+          uMap: { value: typeTex },
+          uReveal: sharedUniforms.uReveal,
+          uAzimuth: sharedUniforms.uAzimuth,
+          uRedMix: sharedUniforms.uRedMix,
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform sampler2D uMap;
+          uniform float uReveal;
+          uniform float uAzimuth;
+          uniform float uRedMix;
+          varying vec2 vUv;
+          ${GLSL_COLOR_UTILS}
+
+          void main() {
+            vec4 tex = texture2D(uMap, vUv);
+            if (tex.a < 0.004) discard;
+
+            // Exact un-premultiply in sRGB before linear conversion -> ZERO alpha edge halo!
+            vec3 straightSrgb = clamp(tex.rgb / max(tex.a, 0.004), 0.0, 1.0);
+            vec3 baseLin = srgbToLinear(straightSrgb);
+
+            // Porsche Signal Red (#C8281E) deep automotive satin lacquer (true rich crimson, never coral/orange!)
+            vec3 signalRedLin = srgbToLinear(vec3(0.7843, 0.1569, 0.1176));
+            // Slightly deeper oxblood-crimson shade in the shadow falloff for sculptural 3D weight
+            vec3 deepRedLin = srgbToLinear(vec3(0.56, 0.082, 0.062));
+
+            // Studio softbox lighting gradient across the monumental 911 digits
+            float keyBias = clamp(vUv.y * 0.62 + (1.0 - vUv.x) * 0.38, 0.0, 1.0);
+            // Preserve fine source luminance micro-detail
+            float srcDetail = 0.96 + 0.08 * clamp(dot(straightSrgb, vec3(0.333)) * 5.0, 0.0, 1.0);
+            vec3 redSculpted = mix(deepRedLin, signalRedLin * 1.08, keyBias) * srcDetail;
+
+            vec3 lin = mix(baseLin, redSculpted, uRedMix);
+
+            // Dynamic studio rim & automotive clearcoat sheen gliding smoothly across the 911 as camera orbits
+            if (uReveal > 0.001) {
+              float diag = vUv.x * 0.72 + vUv.y * 0.55;
+              float sheenPos = 0.64 - sin(uAzimuth) * 0.48;
+              float sheenBand = exp(-pow(diag - sheenPos, 2.0) * 20.0);
+              float sharpGlint = exp(-pow(diag - (sheenPos + 0.07), 2.0) * 110.0);
+
+              vec3 charcoalSheen = vec3(0.32, 0.36, 0.44) * (sheenBand * 0.046 + sharpGlint * 0.036);
+              // Keep crimson sheen strictly deep-red in linear space (low G/B!) + crisp neutral clearcoat glint
+              vec3 redSheen = vec3(0.85, 0.032, 0.022) * (sheenBand * 0.18) + vec3(0.95, 0.92, 0.94) * (sharpGlint * 0.055);
+              vec3 sheen = mix(charcoalSheen, redSheen, uRedMix) * uReveal;
+
+              // Subtle luminous crimson radiance along upper strokes in dark studio space
+              float upperGlow = smoothstep(0.38, 0.96, vUv.y) * uRedMix * uReveal * 0.06;
+              lin = addSpecularSilky(lin, sheen + vec3(0.75, 0.022, 0.015) * upperGlow);
+            }
+
+            gl_FragColor = vec4(linearToSrgb(lin), tex.a);
+          }
+        `,
+      });
+      const typeMesh = new THREE.Mesh(new THREE.PlaneGeometry(W_BASE * S_TYPE, H_BASE * S_TYPE), typeMat);
+      typeMesh.renderOrder = 20;
+      typeGroup.add(typeMesh);
+
+      // --- LAYER 03: Hero Silver Vintage Porsche 911 Cutout (z = +0.75) ---
+      carMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+        uniforms: {
+          uMap: { value: carTex },
+          uReveal: sharedUniforms.uReveal,
+          uAzimuth: sharedUniforms.uAzimuth,
+          uRedMix: sharedUniforms.uRedMix,
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform sampler2D uMap;
+          uniform float uReveal;
+          uniform float uAzimuth;
+          uniform float uRedMix;
+          varying vec2 vUv;
+          ${GLSL_COLOR_UTILS}
+
+          void main() {
+            vec4 tex = texture2D(uMap, vUv);
+            if (tex.a < 0.004) discard;
+
+            // Exact un-premultiply in sRGB -> ZERO dark/white fringes on Porsche silhouette!
+            vec3 straightSrgb = clamp(tex.rgb / max(tex.a, 0.004), 0.0, 1.0);
+            vec3 lin = srgbToLinear(straightSrgb);
+
+            if (uReveal > 0.001) {
+              float luma = dot(lin, vec3(0.2126, 0.7152, 0.0722));
+              // Mask sheen specifically onto metallic silver bodywork & chrome trim (not matte black tires/bumpers)
+              float paintMask = smoothstep(0.055, 0.28, luma);
+
+              // Smooth directional studio softbox sweep gliding across the 911 fenders & roofline
+              float sweepCoord = vUv.x * 0.85 + vUv.y * 0.45;
+              float sweepCenter = 0.52 + sin(uAzimuth) * 0.36;
+              float specSweep = exp(-pow(sweepCoord - sweepCenter, 2.0) * 26.0);
+              float crispRim = exp(-pow(sweepCoord - (sweepCenter - 0.11), 2.0) * 95.0);
+
+              vec3 silverSheen = vec3(0.88, 0.93, 1.0) * (specSweep * 0.14 + crispRim * 0.10) * paintMask * uReveal;
+
+              // Subtle warm Porsche Signal Red backlight rim kiss on the upper roof & rear haunch
+              // when the giant red 911 glows directly behind the car!
+              float upperCar = smoothstep(0.24, 0.46, vUv.y);
+              vec3 redRimKiss = vec3(0.95, 0.16, 0.10) * upperCar * paintMask * uRedMix * uReveal * 0.075;
+
+              // Subtle red reflector bar luminosity boost when Signal Red is active
+              float isRedTail = smoothstep(0.10, 0.26, lin.r - max(lin.g, lin.b));
+              vec3 tailGlow = vec3(0.95, 0.10, 0.05) * isRedTail * (0.14 + 0.28 * uRedMix) * uReveal;
+
+              lin = addSpecularSilky(lin, silverSheen + redRimKiss + tailGlow);
+            }
+
+            gl_FragColor = vec4(linearToSrgb(lin), tex.a);
+          }
+        `,
+      });
+      const carMesh = new THREE.Mesh(new THREE.PlaneGeometry(W_BASE * S_CAR, H_BASE * S_CAR), carMat);
+      carMesh.renderOrder = 30;
+      carGroup.add(carMesh);
+    }
+
+    // =========================================================================
+    // 9. CONTINUOUS 12.0s CINEMA 3D CAMERA ARC (CatmullRomCurve3)
+    // =========================================================================
+    function sphericalPoint(azDeg, elDeg, radius) {
+      const az = THREE.MathUtils.degToRad(azDeg);
+      const el = THREE.MathUtils.degToRad(elDeg);
+      const cosEl = Math.cos(el);
+      return new THREE.Vector3(
+        radius * cosEl * Math.sin(az),
+        radius * Math.sin(el),
+        Z_PIVOT + radius * cosEl * Math.cos(az)
+      );
+    }
+
+    // One uninterrupted sculptural flyaround arc:
+    // Exact full-bleed center -> right 3D unveil (+42°, +8°) -> bullet-time close low sweep (-4.5°)
+    // -> left Signal Red 3D showcase (-38°, +6°) -> seamless return to exact full-bleed center!
+    const cameraCurve = new THREE.CatmullRomCurve3(
+      [
+        sphericalPoint(  0.0,  0.0, R_BASE), // 0: exact full-bleed lock
+        sphericalPoint( 15.0,  3.5, 10.45),  // 1: fluid pull-back & spatial lift-off
+        sphericalPoint( 32.5,  7.0, 12.10),  // 2: building dramatic right-side parallax
+        sphericalPoint( 41.5,  8.0, 12.35),  // 3: right-side hero 3D reveal peak
+        sphericalPoint( 35.0,  5.0, 11.95),  // 4: curving smoothly inward toward sweep
+        sphericalPoint( 11.5, -2.2, 10.55),  // 5: accelerating low across front
+        sphericalPoint( -5.5, -4.5, 10.25),  // 6: bullet-time close stereoscopic dip!
+        sphericalPoint(-26.0,  2.8, 11.75),  // 7: rising out into left-side showcase
+        sphericalPoint(-38.0,  6.2, 12.40),  // 8: left-side Signal Red 911 hero peak!
+        sphericalPoint(-33.0,  5.4, 12.20),  // 9: letting left hero breathe with balanced margins
+        sphericalPoint(-15.5,  2.8, 10.55),  // 10: graceful sweeping return
+        sphericalPoint(  0.0,  0.0, R_BASE), // 11: exact full-bleed lock
+      ],
+      false,
+      'centripetal',
+      0.5
+    );
+
+    // Exact analytic C2 trapezoidal velocity curve on s in [0, 1]:
+    // Responsive single smoothstep acceleration at start/end so departure reads crisply by 1.5s,
+    // with silky zero-velocity lock at boundaries and subtle cinematic hang-time on both hero peaks.
+    const ORBIT_LUT_N = 512;
+    const orbitLUT = new Float64Array(ORBIT_LUT_N + 1);
+    {
+      const d = 0.085;
+      let acc = 0;
+      orbitLUT[0] = 0;
+      for (let i = 1; i <= ORBIT_LUT_N; i++) {
+        const s0 = (i - 1) / ORBIT_LUT_N;
+        const s1 = i / ORBIT_LUT_N;
+        const sm = 0.5 * (s0 + s1);
+        const vEdge = smoothstep(0, d, sm) * smoothstep(0, d, 1 - sm);
+        const rightBreath = 1.0 - 0.22 * Math.exp(-Math.pow((sm - 0.30) / 0.085, 2));
+        const leftBreath = 1.0 - 0.24 * Math.exp(-Math.pow((sm - 0.72) / 0.090, 2));
+        const sweepRush = 1.0 + 0.16 * Math.exp(-Math.pow((sm - 0.51) / 0.08, 2));
+        const v = vEdge * rightBreath * leftBreath * sweepRush;
+        acc += v * (s1 - s0);
+        orbitLUT[i] = acc;
+      }
+      for (let i = 0; i <= ORBIT_LUT_N; i++) {
+        orbitLUT[i] /= acc;
+      }
+    }
+
+    function sampleOrbitLUT(s) {
+      if (s <= 0) return 0;
+      if (s >= 1) return 1;
+      const idx = s * ORBIT_LUT_N;
+      const i0 = Math.floor(idx);
+      const f = idx - i0;
+      return orbitLUT[i0] * (1 - f) + orbitLUT[Math.min(i0 + 1, ORBIT_LUT_N)] * f;
+    }
+
+    const camPosVec = new THREE.Vector3();
+    const lookTargetVec = new THREE.Vector3();
+    const bgTopProjVec = new THREE.Vector3();
+
+    // =========================================================================
+    // 10. DETERMINISTIC TIME CONTRACT: window.renderAt(t)
+    // =========================================================================
+    function renderAt(tRaw) {
+      // Wrap/clamp cleanly in [0, 1]; t=0 and t=1 evaluate identically
+      const t = clamp(Number.isFinite(tRaw) ? tRaw : 0, 0, 1);
+      const sec = t * DURATION_SEC;
+
+      // Active orbit runs 0.96s -> 11.04s (t = 0.08 -> 0.92), leaving dead-calm
+      // full-bleed lock on both ends (1.92s continuous calm flat hold across loop seam).
+      const orbitS = phase(sec, 0.96, 11.04);
+      const orbitU = sampleOrbitLUT(orbitS);
+
+      if (orbitU <= 0.0 || orbitU >= 1.0) {
+        camPosVec.set(0, 0, CAM_Z_BASE);
+      } else {
+        cameraCurve.getPoint(orbitU, camPosVec);
+      }
+
+      // Compute physical camera spherical angles relative to sculpture pivot
+      const dx = camPosVec.x;
+      const dy = camPosVec.y;
+      const dz = camPosVec.z - Z_PIVOT;
+      const horizDist = Math.hypot(dx, dz);
+      const azimuth = Math.atan2(dx, dz); // radians
+      const elevation = Math.atan2(dy, horizDist);
+      const absAzDeg = THREE.MathUtils.radToDeg(Math.abs(azimuth));
+      const pullbackDist = Math.max(0, Math.hypot(dx, dy, dz) - R_BASE);
+
+      // Reveal factor driven physically by camera departure from the flat-locked origin
+      const revealFromAngle = smoothstep(2.2, 16.0, absAzDeg);
+      const revealFromPull = smoothstep(0.18, 1.4, pullbackDist);
+      const studioReveal = Math.max(revealFromAngle, revealFromPull);
+
+      // Ground contact shadow under Porsche: 1.0 when flat-locked, 0.0 as soon as off-axis
+      const shadowStrength = 1.0 - smoothstep(1.4, 11.5, absAzDeg);
+
+      // Porsche Signal Red (#C8281E) transformation on Layer 02 during left-side hero sweep (5.2s -> 9.4s)
+      const redIn = smootherstep(5.15, 6.45, sec);
+      const redOut = 1.0 - smootherstep(8.45, 9.65, sec);
+      const redMix = redIn * redOut;
+
+      // Camera target glides subtly by -0.05 in Y during orbit to balance sculpture + floor reflection
+      lookTargetVec.set(0, -0.05 * studioReveal, Z_PIVOT);
+      camera.position.copy(camPosVec);
+      camera.lookAt(lookTargetVec);
+      camera.updateMatrixWorld();
+
+      // Update shared GPU uniforms
+      sharedUniforms.uTime.value = t;
+      sharedUniforms.uReveal.value = studioReveal;
+      sharedUniforms.uAzimuth.value = azimuth;
+      sharedUniforms.uElevation.value = elevation;
+      sharedUniforms.uShadowStrength.value = shadowStrength;
+      sharedUniforms.uRedMix.value = redMix;
+
+      // Update floor reflection pool & subtle crimson studio bounce light
+      floorPoolUniforms.uReveal.value = smoothstep(0.05, 0.72, studioReveal);
+      floorPoolUniforms.uRedMix.value = redMix;
+      floorPoolUniforms.uAzimuth.value = azimuth;
+      redBounceLight.intensity = redMix * studioReveal * 3.8;
+
+      // Update minimal editorial top typography contrast & phase crossfade
+      // Project the actual 3D top edge of the bright Alpine sky plate into screen Y pixels
+      // so dark ink #161719 flips cleanly to crisp off-white #F2F1ED at the exact moment
+      // the dark #0A0C10 studio void enters behind the top header (zero low-contrast mid-frames!).
+      bgTopProjVec.set(0, H_BASE * S_BG * 0.5, Z_BG).project(camera);
+      const bgTopPx = (1.0 - bgTopProjVec.y) * 0.5 * LOGICAL_H;
+      const topVoid = smoothstep(26.0, 68.0, bgTopPx);
+      const r = Math.round(22 + (242 - 22) * topVoid);
+      const g = Math.round(23 + (241 - 23) * topVoid);
+      const b = Math.round(25 + (237 - 25) * topVoid);
+      const inkAlpha = 0.84 + 0.04 * topVoid;
+      const colorStr = `rgba(${r}, ${g}, ${b}, ${inkAlpha.toFixed(3)})`;
+      hudBrandEl.style.color = colorStr;
+      phaseFlatEl.style.color = colorStr;
+      phaseSpatialEl.style.color = colorStr;
+
+      // Clean crossfade between "Flat image" and "Spatial 3D layers"
+      const labelMix = smoothstep(0.18, 0.65, studioReveal);
+      phaseFlatEl.style.opacity = (1 - labelMix).toFixed(4);
+      phaseFlatEl.style.transform = `translate3d(0, ${(-4 * labelMix).toFixed(2)}px, 0)`;
+      phaseSpatialEl.style.opacity = labelMix.toFixed(4);
+      phaseSpatialEl.style.transform = `translate3d(0, ${(4 * (1 - labelMix)).toFixed(2)}px, 0)`;
+
+      renderer.render(scene, camera);
+    }
+
+    window.renderAt = renderAt;
+
+    // =========================================================================
+    // 11. ASYNC 4K ASSET BOOTSTRAP & READINESS SIGNAL
+    // =========================================================================
+    async function init() {
+      const [bgImg, typeImg, carImg] = await Promise.all([
+        loadImage('../assets/01_layer_bg.jpg'),
+        loadImage('../assets/02_layer_911_type.png'),
+        loadImage('../assets/03_layer_porsche.png'),
+      ]);
+
+      const bgTex = createPhotoTexture(bgImg, false);
+      const typeTex = createPhotoTexture(typeImg, true);
+      const carTex = createPhotoTexture(carImg, true);
+
+      buildPhotoLayers(bgTex, typeTex, carTex);
+
+      // Pre-compile and render exact frame 0 before announcing readiness
+      renderer.compile(scene, camera);
+      renderAt(0);
+      window.__SCENE_READY__ = true;
+
+      // Interactive preview loop (strictly disabled during ?export=1 deterministic capture)
+      if (!IS_EXPORT) {
+        const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reducedMotion) {
+          // Gentle calm sculptural hero pose under reduced motion
+          renderAt(0.36);
+        } else {
+          const t0 = performance.now();
+          const tick = (now) => {
+            const t = ((now - t0) / (DURATION_SEC * 1000)) % 1;
+            renderAt(t);
+            requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        }
+      }
+    }
+
+    // Clean GPU teardown
+    window.addEventListener('beforeunload', () => {
+      scene.traverse((obj) => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const m of mats) {
+            if (m.uniforms) {
+              for (const u of Object.values(m.uniforms)) {
+                if (u && u.value && u.value.isTexture) u.value.dispose();
+              }
+            }
+            if (m.map) m.map.dispose();
+            if (m.roughnessMap) m.roughnessMap.dispose();
+            m.dispose();
+          }
+        }
+      });
+      studioEnvRT.dispose();
+      pmremGenerator.dispose();
+      renderer.dispose();
+    });
+
+    init().catch((err) => {
+      console.error('Spatial 3D init failed:', err);
+    });
+  </script>
+</body>
+</html>

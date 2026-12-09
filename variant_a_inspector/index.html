@@ -1,0 +1,2055 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<link rel="icon" href="data:," />
+<title>Porsche 911 — 3D Layer Inspector</title>
+<style>
+  :root {
+    --studio-bg: #F2F1ED;
+    --ink: #161719;
+    --ink-70: rgba(22, 23, 25, 0.70);
+    --ink-52: rgba(22, 23, 25, 0.52);
+    --ink-40: rgba(22, 23, 25, 0.40);
+    --hairline: rgba(22, 23, 25, 0.09);
+    --hairline-soft: rgba(22, 23, 25, 0.06);
+    --surface: rgba(255, 255, 255, 0.84);
+    --signal-red: #C8281E;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #141517;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Inter", system-ui, sans-serif;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  body.export-mode {
+    background: var(--studio-bg);
+  }
+
+  #viewport-wrap {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  body.export-mode #viewport-wrap {
+    display: block;
+  }
+
+  /* Locked logical 4:5 stage: 1080 x 1350 */
+  #stage {
+    position: relative;
+    width: 1080px;
+    height: 1350px;
+    overflow: hidden;
+    background: radial-gradient(
+      ellipse 88% 72% at 50% 34%,
+      #F7F6F3 0%,
+      #F2F1ED 58%,
+      #EAE8E2 100%
+    );
+    transform-origin: center center;
+    flex-shrink: 0;
+  }
+
+  body.export-mode #stage {
+    transform-origin: top left;
+  }
+
+  /* Subtle studio floor horizon wash */
+  #studio-floor-wash {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 410px;
+    background: linear-gradient(
+      to bottom,
+      rgba(234, 232, 226, 0) 0%,
+      rgba(227, 224, 217, 0.38) 54%,
+      rgba(222, 219, 211, 0.52) 100%
+    );
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  #gl-canvas {
+    position: absolute;
+    inset: 0;
+    width: 1080px;
+    height: 1350px;
+    display: block;
+    z-index: 2;
+    cursor: grab;
+  }
+
+  #gl-canvas:active {
+    cursor: grabbing;
+  }
+
+  body.export-mode #gl-canvas {
+    cursor: default;
+  }
+
+  /* Floating Tactile Inspector Dock */
+  #dock {
+    position: absolute;
+    left: 56px;
+    right: 56px;
+    bottom: 48px;
+    z-index: 10;
+    padding: 20px 26px;
+    border-radius: 22px;
+    background: var(--surface);
+    backdrop-filter: blur(28px) saturate(1.28);
+    -webkit-backdrop-filter: blur(28px) saturate(1.28);
+    border: 1px solid var(--hairline);
+    box-shadow:
+      0 1px 0 rgba(255, 255, 255, 0.94) inset,
+      0 2px 6px rgba(22, 23, 25, 0.035),
+      0 16px 38px rgba(22, 23, 25, 0.075);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* Row 1: Layer Visibility Controls */
+  .layer-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+  }
+
+  .layer-pill {
+    position: relative;
+    height: 54px;
+    padding: 0 16px 0 18px;
+    border-radius: 13px;
+    background: rgba(22, 23, 25, 0.038);
+    border: 1px solid rgba(22, 23, 25, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--ink);
+    font-size: 18px;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    cursor: pointer;
+    outline: none;
+    text-align: left;
+    transform: scale(1);
+    transition:
+      background-color 160ms var(--ease-out),
+      border-color 160ms var(--ease-out),
+      color 160ms var(--ease-out),
+      transform 140ms var(--ease-out);
+  }
+
+  body.export-mode .layer-pill {
+    transition: none;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .layer-pill:hover {
+      background: rgba(22, 23, 25, 0.062);
+      border-color: rgba(22, 23, 25, 0.14);
+    }
+  }
+
+  .layer-pill.is-hovered {
+    background: rgba(22, 23, 25, 0.068);
+    border-color: rgba(22, 23, 25, 0.16);
+  }
+
+  .layer-pill.is-pressed,
+  .layer-pill:active {
+    transform: scale(0.972);
+  }
+
+  .layer-pill.is-hidden {
+    background: rgba(22, 23, 25, 0.014);
+    border: 1px dashed rgba(22, 23, 25, 0.16);
+    color: var(--ink-40);
+  }
+
+  .layer-pill.is-hidden.is-hovered {
+    background: rgba(22, 23, 25, 0.038);
+    border-color: rgba(22, 23, 25, 0.22);
+  }
+
+  .layer-label-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .layer-mini-swatch {
+    width: 11px;
+    height: 11px;
+    border-radius: 999px;
+    background: #161719;
+    box-shadow: 0 0 0 1px rgba(22, 23, 25, 0.14) inset;
+    flex-shrink: 0;
+  }
+
+  .layer-pill.is-hidden .layer-mini-swatch {
+    opacity: 0.35;
+  }
+
+  .eye-icon-wrap {
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(22, 23, 25, 0.68);
+    flex-shrink: 0;
+  }
+
+  .layer-pill.is-hidden .eye-icon-wrap {
+    color: rgba(22, 23, 25, 0.38);
+  }
+
+  .eye-svg {
+    width: 21px;
+    height: 21px;
+    display: block;
+  }
+
+  /* Row 2: Layer Depth Scrubber + Orbit Readout */
+  .depth-row {
+    height: 40px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .control-label {
+    font-size: 17px;
+    font-weight: 500;
+    color: var(--ink-70);
+    letter-spacing: -0.012em;
+    white-space: nowrap;
+  }
+
+  .depth-label {
+    width: 108px;
+    flex-shrink: 0;
+  }
+
+  .slider-hit {
+    position: relative;
+    flex: 1;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    cursor: ew-resize;
+    touch-action: none;
+  }
+
+  .slider-track {
+    position: relative;
+    width: 100%;
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(22, 23, 25, 0.11);
+    overflow: hidden;
+  }
+
+  .slider-fill {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    width: 100%;
+    border-radius: 999px;
+    background: var(--ink);
+    transform-origin: left center;
+    transform: scaleX(0);
+    will-change: transform;
+  }
+
+  .slider-thumb-pos {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .slider-thumb {
+    position: absolute;
+    left: -14px;
+    top: -14px;
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    background: #FFFFFF;
+    border: 1px solid rgba(22, 23, 25, 0.15);
+    box-shadow:
+      0 1px 2px rgba(22, 23, 25, 0.09),
+      0 4px 10px rgba(22, 23, 25, 0.16);
+    transform: scale(1);
+    transition: transform 140ms var(--ease-out), border-color 140ms var(--ease-out);
+  }
+
+  body.export-mode .slider-thumb {
+    transition: none;
+  }
+
+  .slider-thumb.is-grabbed {
+    transform: scale(0.92);
+    border-color: rgba(22, 23, 25, 0.28);
+    box-shadow:
+      0 1px 2px rgba(22, 23, 25, 0.12),
+      0 2px 6px rgba(22, 23, 25, 0.18);
+  }
+
+  .depth-readout {
+    width: 74px;
+    text-align: right;
+    font-size: 17px;
+    font-weight: 500;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.012em;
+    flex-shrink: 0;
+  }
+
+  .v-sep {
+    width: 1px;
+    height: 20px;
+    background: rgba(22, 23, 25, 0.11);
+    flex-shrink: 0;
+  }
+
+  .orbit-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+
+  .orbit-label {
+    font-size: 17px;
+    font-weight: 400;
+    color: var(--ink-52);
+    letter-spacing: -0.012em;
+  }
+
+  .orbit-readout {
+    width: 48px;
+    text-align: right;
+    font-size: 17px;
+    font-weight: 500;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.012em;
+  }
+
+  /* Row 3: Type Color Swatch Switcher + Minimal Credit */
+  .bottom-row {
+    padding-top: 14px;
+    border-top: 1px solid var(--hairline-soft);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .swatch-section {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+
+  .swatch-label {
+    width: 108px;
+    flex-shrink: 0;
+  }
+
+  .segmented-control {
+    position: relative;
+    display: inline-grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 3px;
+    border-radius: 11px;
+    background: rgba(22, 23, 25, 0.058);
+    border: 1px solid rgba(22, 23, 25, 0.055);
+  }
+
+  .segment-indicator {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: calc(50% - 3px);
+    height: calc(100% - 6px);
+    border-radius: 8px;
+    background: #FFFFFF;
+    box-shadow:
+      0 1px 2px rgba(22, 23, 25, 0.09),
+      0 2px 6px rgba(22, 23, 25, 0.06);
+    transform: translateX(0%);
+    pointer-events: none;
+    will-change: transform;
+  }
+
+  .swatch-btn {
+    position: relative;
+    z-index: 1;
+    height: 36px;
+    padding: 0 18px;
+    border: none;
+    background: transparent;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 500;
+    letter-spacing: -0.012em;
+    color: var(--ink-52);
+    cursor: pointer;
+    outline: none;
+    white-space: nowrap;
+    transform: scale(1);
+    transition: color 160ms var(--ease-out), transform 140ms var(--ease-out);
+  }
+
+  body.export-mode .swatch-btn {
+    transition: none;
+  }
+
+  .swatch-btn.is-active {
+    color: var(--ink);
+  }
+
+  .swatch-btn.is-pressed,
+  .swatch-btn:active {
+    transform: scale(0.97);
+  }
+
+  .swatch-dot {
+    width: 13px;
+    height: 13px;
+    border-radius: 999px;
+    flex-shrink: 0;
+    box-shadow: 0 0 0 1px rgba(22, 23, 25, 0.14) inset;
+  }
+
+  .swatch-dot.charcoal {
+    background: #161719;
+  }
+
+  .swatch-dot.signal-red {
+    background: #C8281E;
+  }
+
+  .brand-mark {
+    font-size: 15px;
+    font-weight: 400;
+    color: var(--ink-40);
+    letter-spacing: -0.01em;
+  }
+
+  /* Simulated macOS Pointer Cursor */
+  #cursor-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 30;
+    overflow: hidden;
+  }
+
+  #click-ring {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 34px;
+    height: 34px;
+    margin-left: -17px;
+    margin-top: -17px;
+    border-radius: 999px;
+    border: 1.75px solid rgba(22, 23, 25, 0.36);
+    opacity: 0;
+    transform: translate3d(-100px, -100px, 0) scale(0.5);
+    will-change: transform, opacity;
+  }
+
+  #demo-cursor {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 38px;
+    height: 38px;
+    margin-left: -6px;
+    margin-top: -4px;
+    opacity: 0;
+    transform-origin: 6px 4px;
+    transform: translate3d(580px, 1360px, 0) scale(1);
+    filter: drop-shadow(0 4px 8px rgba(17, 18, 20, 0.26));
+    will-change: transform, opacity;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .layer-pill,
+    .slider-thumb,
+    .swatch-btn {
+      transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+    }
+  }
+</style>
+</head>
+<body>
+<div id="viewport-wrap">
+  <div id="stage">
+    <div id="studio-floor-wash"></div>
+    <canvas id="gl-canvas" width="1080" height="1350"></canvas>
+
+    <!-- Tactile Apple / Linear Floating Bottom Inspector Dock -->
+    <div id="dock" role="region" aria-label="Layer inspector">
+      <!-- Row 1: Layer Toggles -->
+      <div class="layer-grid">
+        <button class="layer-pill" id="btn-layer-bg" type="button" aria-pressed="true" aria-label="Toggle Background layer">
+          <span class="layer-label-wrap">
+            <span>Background</span>
+          </span>
+          <span class="eye-icon-wrap" data-eye></span>
+        </button>
+
+        <button class="layer-pill" id="btn-layer-type" type="button" aria-pressed="true" aria-label="Toggle 911 type layer">
+          <span class="layer-label-wrap">
+            <span class="layer-mini-swatch" id="pill-type-swatch"></span>
+            <span>911 type</span>
+          </span>
+          <span class="eye-icon-wrap" data-eye></span>
+        </button>
+
+        <button class="layer-pill" id="btn-layer-porsche" type="button" aria-pressed="true" aria-label="Toggle Porsche 911 layer">
+          <span class="layer-label-wrap">
+            <span>Porsche 911</span>
+          </span>
+          <span class="eye-icon-wrap" data-eye></span>
+        </button>
+      </div>
+
+      <!-- Row 2: Layer Depth Slider + Live Orbit Readout -->
+      <div class="depth-row">
+        <span class="control-label depth-label">Layer depth</span>
+        <div class="slider-hit" id="depth-slider" role="slider" aria-label="Layer depth" aria-valuemin="0" aria-valuemax="280" aria-valuenow="0">
+          <div class="slider-track">
+            <div class="slider-fill" id="depth-fill"></div>
+          </div>
+          <div class="slider-thumb-pos" id="depth-thumb-pos">
+            <div class="slider-thumb" id="depth-thumb"></div>
+          </div>
+        </div>
+        <span class="depth-readout" id="depth-value">0 mm</span>
+        <span class="v-sep" aria-hidden="true"></span>
+        <div class="orbit-group">
+          <span class="orbit-label">Orbit</span>
+          <span class="orbit-readout" id="orbit-value">0°</span>
+        </div>
+      </div>
+
+      <!-- Row 3: Type Color Switcher + Subtle Attribution -->
+      <div class="bottom-row">
+        <div class="swatch-section">
+          <span class="control-label swatch-label">Type color</span>
+          <div class="segmented-control" id="color-segment" role="radiogroup" aria-label="Type color">
+            <div class="segment-indicator" id="segment-indicator"></div>
+            <button class="swatch-btn is-active" id="btn-color-charcoal" type="button" role="radio" aria-checked="true">
+              <span class="swatch-dot charcoal"></span>
+              <span>Charcoal</span>
+            </button>
+            <button class="swatch-btn" id="btn-color-red" type="button" role="radio" aria-checked="false">
+              <span class="swatch-dot signal-red"></span>
+              <span>Signal red</span>
+            </button>
+          </div>
+        </div>
+        <span class="brand-mark">Nano Banana 3</span>
+      </div>
+    </div>
+
+    <!-- Vector macOS Cursor Overlay -->
+    <div id="cursor-layer" aria-hidden="true">
+      <div id="click-ring"></div>
+      <svg id="demo-cursor" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path
+          d="M5.5 3.6L5.5 24.4L10.6 19.6L14.2 27.6L17.4 26.1L13.9 18.2L20.8 18.2L5.5 3.6Z"
+          fill="#141517"
+          stroke="#FFFFFF"
+          stroke-width="2"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+        />
+      </svg>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from '../node_modules/three/build/three.module.js';
+
+const IS_EXPORT = new URLSearchParams(window.location.search).get('export') === '1';
+if (IS_EXPORT) {
+  document.body.classList.add('export-mode');
+}
+
+const LOGICAL_W = 1080;
+const LOGICAL_H = 1350;
+const DURATION_S = 12.0;
+const MAX_DEPTH_MM = 280;
+const DEMO_DEPTH_MM = 260;
+
+// Clean crisp Eye / Eye-Off icons (1.65px stroke, uniform 24x24 viewBox)
+const EYE_OPEN_SVG = `<svg class="eye-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M2.4 12s3.4-6.5 9.6-6.5S21.6 12 21.6 12s-3.4 6.5-9.6 6.5S2.4 12 2.4 12Z"/><circle cx="12" cy="12" r="2.75"/></svg>`;
+const EYE_OFF_SVG = `<svg class="eye-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M10.4 5.7A9.4 9.4 0 0 1 12 5.5c6.2 0 9.6 6.5 9.6 6.5a16.8 16.8 0 0 1-2.8 3.6"/><path d="M6.4 7.7A16.5 16.5 0 0 0 2.4 12s3.4 6.5 9.6 6.5c1.6 0 3.1-.4 4.3-1"/><path d="M9.9 10a2.75 2.75 0 0 0 4.1 3.7"/><path d="M3.5 3.5L20.5 20.5"/></svg>`;
+
+// DOM References
+const stageEl = document.getElementById('stage');
+const canvasEl = document.getElementById('gl-canvas');
+const btnBg = document.getElementById('btn-layer-bg');
+const btnType = document.getElementById('btn-layer-type');
+const btnPorsche = document.getElementById('btn-layer-porsche');
+const pillTypeSwatch = document.getElementById('pill-type-swatch');
+const depthSliderEl = document.getElementById('depth-slider');
+const depthFillEl = document.getElementById('depth-fill');
+const depthThumbPosEl = document.getElementById('depth-thumb-pos');
+const depthThumbEl = document.getElementById('depth-thumb');
+const depthValueEl = document.getElementById('depth-value');
+const orbitValueEl = document.getElementById('orbit-value');
+const segIndicatorEl = document.getElementById('segment-indicator');
+const btnCharcoal = document.getElementById('btn-color-charcoal');
+const btnRed = document.getElementById('btn-color-red');
+const demoCursorEl = document.getElementById('demo-cursor');
+const clickRingEl = document.getElementById('click-ring');
+
+// Initialize eye icons
+for (const btn of [btnBg, btnType, btnPorsche]) {
+  btn.querySelector('[data-eye]').innerHTML = EYE_OPEN_SVG;
+}
+
+// Responsive preview scaling (never reflows logical 1080x1350 stage)
+let currentStageScale = 1;
+function fitStageToWindow() {
+  if (IS_EXPORT) {
+    currentStageScale = 1;
+    stageEl.style.transform = 'none';
+    return;
+  }
+  const pad = 24;
+  const sx = (window.innerWidth - pad) / LOGICAL_W;
+  const sy = (window.innerHeight - pad) / LOGICAL_H;
+  currentStageScale = Math.min(1, sx, sy);
+  stageEl.style.transform = `scale(${currentStageScale})`;
+}
+fitStageToWindow();
+window.addEventListener('resize', () => {
+  fitStageToWindow();
+  measureAnchors();
+});
+
+// Measured exact logical anchors inside 1080x1350 stage (zero cursor drift!)
+const anchors = {
+  sliderLeft: 196,
+  sliderRight: 716,
+  sliderY: 1172,
+  porschePillX: 830,
+  porschePillY: 1114,
+  charcoalBtnX: 254,
+  charcoalBtnY: 1244,
+  redBtnX: 374,
+  redBtnY: 1244,
+};
+
+function measureAnchors() {
+  const sRect = stageEl.getBoundingClientRect();
+  const inv = 1 / (currentStageScale || 1);
+  const toStage = (rect) => ({
+    left: (rect.left - sRect.left) * inv,
+    right: (rect.right - sRect.left) * inv,
+    top: (rect.top - sRect.top) * inv,
+    bottom: (rect.bottom - sRect.top) * inv,
+    cx: ((rect.left + rect.right) * 0.5 - sRect.left) * inv,
+    cy: ((rect.top + rect.bottom) * 0.5 - sRect.top) * inv,
+  });
+
+  const sl = toStage(depthSliderEl.getBoundingClientRect());
+  anchors.sliderLeft = sl.left;
+  anchors.sliderRight = sl.right;
+  anchors.sliderY = sl.cy;
+
+  // Target right over the eye icon of Porsche 911 pill
+  const pEye = toStage(btnPorsche.querySelector('[data-eye]').getBoundingClientRect());
+  anchors.porschePillX = pEye.cx;
+  anchors.porschePillY = pEye.cy;
+
+  const ch = toStage(btnCharcoal.getBoundingClientRect());
+  anchors.charcoalBtnX = ch.cx;
+  anchors.charcoalBtnY = ch.cy;
+
+  const rd = toStage(btnRed.getBoundingClientRect());
+  anchors.redBtnX = rd.cx;
+  anchors.redBtnY = rd.cy;
+}
+
+// Math & Easing Helpers (deterministic, strong tactile curves)
+const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const phase = (sec, start, end) => clamp((sec - start) / (end - start), 0, 1);
+
+const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+const easeOutQuart = (x) => 1 - Math.pow(1 - x, 4);
+const easeOutQuint = (x) => 1 - Math.pow(1 - x, 5);
+const easeOutExpo = (x) => (x >= 1 ? 1 : 1 - Math.pow(2, -10 * x));
+const easeInOutCubic = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+const easeInOutQuart = (x) => (x < 0.5 ? 8 * x * x * x * x : 1 - Math.pow(-2 * x + 2, 4) / 2);
+const easeInOutQuint = (x) => (x < 0.5 ? 16 * x * x * x * x * x : 1 - Math.pow(-2 * x + 2, 5) / 2);
+const smoothstep = (e0, e1, x) => {
+  const t = clamp((x - e0) / (e1 - e0), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+
+// Natural quadratic Bezier arc for human-feeling cursor glides (never robotic straight lines)
+function bezier2D(p0, p1, ctrl, t) {
+  const u = 1 - t;
+  return {
+    x: u * u * p0.x + 2 * u * t * ctrl.x + t * t * p1.x,
+    y: u * u * p0.y + 2 * u * t * ctrl.y + t * t * p1.y,
+  };
+}
+
+function sliderXForMm(mm) {
+  return lerp(anchors.sliderLeft, anchors.sliderRight, clamp(mm / MAX_DEPTH_MM, 0, 1));
+}
+
+// =============================================================================
+// THREE.JS REAL 3D STUDIO STAGE
+// =============================================================================
+const renderer = new THREE.WebGLRenderer({
+  canvas: canvasEl,
+  antialias: true,
+  alpha: true,
+  powerPreference: 'high-performance',
+  preserveDrawingBuffer: IS_EXPORT,
+});
+renderer.setPixelRatio(IS_EXPORT ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(LOGICAL_W, LOGICAL_H, false);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = 1.02;
+
+const scene = new THREE.Scene();
+
+// Telephoto architectural camera (fov = 30deg) with vertical tilt-shift lens offset!
+// Positive y-offset in setViewOffset shifts the rendered stack upward into the upper studio space
+// while keeping vertical poster edges 100% rectilinear (zero keystone distortion) at orbit = 0.
+const camera = new THREE.PerspectiveCamera(30, LOGICAL_W / LOGICAL_H, 0.1, 100);
+camera.setViewOffset(LOGICAL_W, LOGICAL_H, 0, 148, LOGICAL_W, LOGICAL_H);
+
+// Procedural Studio IBL Environment via PMREMGenerator (high-contrast Lightformers)
+function buildStudioEnvironment(glRenderer) {
+  const pmrem = new THREE.PMREMGenerator(glRenderer);
+  pmrem.compileEquirectangularShader();
+
+  const envScene = new THREE.Scene();
+  envScene.background = new THREE.Color(0xdad8d2);
+
+  const disposableGeos = [];
+  const disposableMats = [];
+
+  const addPanel = (w, h, color, intensity, pos, rot) => {
+    const geo = new THREE.PlaneGeometry(w, h);
+    const mat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(color).multiplyScalar(intensity),
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    mesh.rotation.set(rot[0], rot[1], rot[2]);
+    envScene.add(mesh);
+    disposableGeos.push(geo);
+    disposableMats.push(mat);
+  };
+
+  // Bright overhead softbox key
+  addPanel(14, 9, 0xffffff, 3.0, [0, 7.5, 1.5], [Math.PI / 2, 0, 0]);
+  // Crisp cool left rim strip
+  addPanel(3.5, 11, 0xedf3ff, 2.5, [-8.5, 1.5, 3.0], [0, Math.PI / 2.2, 0]);
+  // Subtle warm right fill panel
+  addPanel(4.5, 10, 0xfff6eb, 1.5, [8.5, 1.0, 2.5], [0, -Math.PI / 2.2, 0]);
+  // Dark negative-fill baffles so acrylic/aluminum edges catch crisp studio contrast
+  addPanel(8, 12, 0x1a1c20, 1.0, [-7.5, -1.0, -5.0], [0, Math.PI / 3.2, 0]);
+  addPanel(8, 12, 0x1a1c20, 1.0, [7.5, -1.0, -5.0], [0, -Math.PI / 3.2, 0]);
+  // Clean warm studio floor bounce
+  addPanel(18, 18, 0xeae7e0, 0.9, [0, -7.0, 0], [-Math.PI / 2, 0, 0]);
+
+  const rt = pmrem.fromScene(envScene, 0.035);
+  for (const g of disposableGeos) g.dispose();
+  for (const m of disposableMats) m.dispose();
+  pmrem.dispose();
+  return rt;
+}
+
+const envRenderTarget = buildStudioEnvironment(renderer);
+scene.environment = envRenderTarget.texture;
+
+// Subtle directional studio key light for machined plate edge rims
+const keyLight = new THREE.DirectionalLight(0xfffdf9, 1.15);
+keyLight.position.set(3.5, 6.2, 5.0);
+scene.add(keyLight);
+
+const fillLight = new THREE.DirectionalLight(0xeef3ff, 0.55);
+fillLight.position.set(-4.5, 2.0, 3.5);
+scene.add(fillLight);
+
+// =============================================================================
+// 3D LAYER STACK GEOMETRY & MATERIALS
+// =============================================================================
+const PLANE_W = 2.40;
+const PLANE_H = 3.00;
+const MAX_Z_SPREAD = 0.64; // L1 at -0.64, L2 at 0, L3 at +0.64 at full 280mm
+
+const stackRoot = new THREE.Group();
+scene.add(stackRoot);
+
+// Helper: Procedural soft contact shadow texture for studio floor under each layer
+function createFloorShadowTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  // Broad soft diffused ambient oval
+  ctx.save();
+  ctx.translate(256, 128);
+  ctx.scale(1.0, 0.36);
+  const g1 = ctx.createRadialGradient(0, 0, 14, 0, 0, 228);
+  g1.addColorStop(0.0, 'rgba(22, 23, 25, 0.36)');
+  g1.addColorStop(0.38, 'rgba(22, 23, 25, 0.18)');
+  g1.addColorStop(0.72, 'rgba(22, 23, 25, 0.05)');
+  g1.addColorStop(1.0, 'rgba(22, 23, 25, 0.0)');
+  ctx.fillStyle = g1;
+  ctx.beginPath();
+  ctx.arc(0, 0, 228, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Tighter core contact band right beneath bottom edge of the plate
+  ctx.save();
+  ctx.translate(256, 128);
+  ctx.scale(1.0, 0.16);
+  const g2 = ctx.createRadialGradient(0, 0, 10, 0, 0, 198);
+  g2.addColorStop(0.0, 'rgba(22, 23, 25, 0.44)');
+  g2.addColorStop(0.62, 'rgba(22, 23, 25, 0.16)');
+  g2.addColorStop(1.0, 'rgba(22, 23, 25, 0.0)');
+  ctx.fillStyle = g2;
+  ctx.beginPath();
+  ctx.arc(0, 0, 198, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Helper: Soft architectural wall-elevation drop shadow behind the flat gallery print
+function createPrintElevationShadowTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 640;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  // Soft layered studio print shadow (shifts slightly downward like overhead softbox lighting)
+  const padX = 56;
+  const padY = 64;
+  const w = c.width - padX * 2;
+  const h = c.height - padY * 2;
+
+  ctx.save();
+  ctx.shadowColor = 'rgba(22, 23, 25, 0.22)';
+  ctx.shadowBlur = 46;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 24;
+  ctx.fillStyle = 'rgba(22, 23, 25, 0.18)';
+  ctx.fillRect(padX, padY, w, h);
+
+  ctx.shadowColor = 'rgba(22, 23, 25, 0.16)';
+  ctx.shadowBlur = 16;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 8;
+  ctx.fillRect(padX, padY, w, h);
+  ctx.restore();
+
+  // Clear interior so only clean outer elevation shadow remains
+  ctx.clearRect(padX + 2, padY + 2, w - 4, h - 4);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Helper: Subtle optical glass plate face with crisp luminous edge-catch and clear center
+function createOpticalGlassMaterial(renderOrder) {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uOpacity: { value: 0.0 },
+      uSweepAngle: { value: 0.0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform float uOpacity;
+      uniform float uSweepAngle;
+      varying vec2 vUv;
+
+      void main() {
+        if (uOpacity < 0.002) discard;
+
+        // Subtle luminous rim catch along the 4 edges of the museum glass plate
+        float edgeX = min(vUv.x, 1.0 - vUv.x);
+        float edgeY = min(vUv.y, 1.0 - vUv.y);
+        float edgeDist = min(edgeX, edgeY);
+
+        float crispRim = 1.0 - smoothstep(0.0, 0.012, edgeDist);
+        float softBevel = 1.0 - smoothstep(0.0, 0.065, edgeDist);
+
+        // Gentle studio overhead softbox reflection band gliding as camera orbits
+        float diag = (vUv.x * 0.78 + vUv.y * 0.62) - 0.68 - uSweepAngle * 0.42;
+        float sheen = exp(-diag * diag * 16.0) * 0.42;
+
+        // Whisper-clear optical glass center tint + specular edge highlight
+        float alpha = (0.045 + softBevel * 0.09 + crispRim * 0.34 + sheen * 0.12) * uOpacity;
+        vec3 glassCol = mix(vec3(0.975, 0.980, 0.990), vec3(1.0), crispRim + sheen * 0.5);
+
+        gl_FragColor = vec4(glassCol, clamp(alpha, 0.0, 0.65));
+        #include <colorspace_fragment>
+      }
+    `,
+    transparent: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+}
+
+// Helper: Grounded contact shadow under Porsche 911 on Layer 01 wet asphalt (matched to 00_flat_original.jpg)
+function createPorscheRoadShadowTexture() {
+  const c = document.createElement('canvas');
+  c.width = 1024;
+  c.height = 1280;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+
+  const drawSoftEllipse = (cx, cy, rx, ry, rotRad, alphaCore, alphaMid) => {
+    ctx.save();
+    ctx.translate(cx * c.width, cy * c.height);
+    ctx.rotate(rotRad);
+    ctx.scale(1, ry / rx);
+    const r = rx * c.width;
+    const g = ctx.createRadialGradient(0, 0, r * 0.05, 0, 0, r);
+    g.addColorStop(0.0, `rgba(10, 12, 14, ${alphaCore})`);
+    g.addColorStop(0.45, `rgba(10, 12, 14, ${alphaMid})`);
+    g.addColorStop(1.0, 'rgba(10, 12, 14, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  };
+
+  // Broad underbody ambient occlusion along the chassis angle
+  drawSoftEllipse(0.48, 0.818, 0.36, 0.052, 0.045, 0.44, 0.22);
+  // Rear-left main Fuchs tire contact shadow + wet asphalt reflection anchor
+  drawSoftEllipse(0.425, 0.838, 0.115, 0.024, 0.02, 0.62, 0.26);
+  // Front-left tire contact shadow
+  drawSoftEllipse(0.188, 0.793, 0.082, 0.018, 0.04, 0.56, 0.22);
+  // Rear-right tire + rear bumper shadow
+  drawSoftEllipse(0.732, 0.818, 0.125, 0.022, -0.02, 0.58, 0.24);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// Helper: Build machined thin acrylic/aluminum perimeter frame around a 4:5 layer plate
+function createMachinedFrame(width, height, thickness, depthZ, renderOrderBase) {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    metalness: 0.12,
+    roughness: 0.16,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.10,
+    envMapIntensity: 1.35,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+
+  const t = thickness;
+  const topGeo = new THREE.BoxGeometry(width + t * 2, t, depthZ);
+  const sideGeo = new THREE.BoxGeometry(t, height, depthZ);
+
+  const topRail = new THREE.Mesh(topGeo, mat);
+  topRail.position.set(0, height * 0.5 + t * 0.5, 0);
+  const botRail = new THREE.Mesh(topGeo, mat);
+  botRail.position.set(0, -height * 0.5 - t * 0.5, 0);
+  const leftRail = new THREE.Mesh(sideGeo, mat);
+  leftRail.position.set(-width * 0.5 - t * 0.5, 0, 0);
+  const rightRail = new THREE.Mesh(sideGeo, mat);
+  rightRail.position.set(width * 0.5 + t * 0.5, 0, 0);
+
+  for (const m of [topRail, botRail, leftRail, rightRail]) {
+    m.renderOrder = renderOrderBase;
+    group.add(m);
+  }
+
+  // Ultra-crisp outer hairline accent so edge definition stays razor sharp against #F2F1ED
+  const edgePts = [
+    new THREE.Vector3(-width * 0.5, -height * 0.5, depthZ * 0.5 + 0.001),
+    new THREE.Vector3(width * 0.5, -height * 0.5, depthZ * 0.5 + 0.001),
+    new THREE.Vector3(width * 0.5, height * 0.5, depthZ * 0.5 + 0.001),
+    new THREE.Vector3(-width * 0.5, height * 0.5, depthZ * 0.5 + 0.001),
+  ];
+  const lineGeo = new THREE.BufferGeometry().setFromPoints([
+    edgePts[0], edgePts[1],
+    edgePts[1], edgePts[2],
+    edgePts[2], edgePts[3],
+    edgePts[3], edgePts[0],
+  ]);
+  const lineMat = new THREE.LineBasicMaterial({
+    color: 0x161719,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  const hairline = new THREE.LineSegments(lineGeo, lineMat);
+  hairline.renderOrder = renderOrderBase + 1;
+  group.add(hairline);
+
+  return { group, railMat: mat, lineMat };
+}
+
+// Studio floor contact shadow planes (underneath the floating 3D stack)
+const floorShadowTex = createFloorShadowTexture();
+const FLOOR_Y = -1.565;
+
+const floorShadowMainMat = new THREE.MeshBasicMaterial({
+  map: floorShadowTex,
+  transparent: true,
+  opacity: 0.78,
+  depthWrite: false,
+  toneMapped: false,
+});
+const floorShadowMain = new THREE.Mesh(new THREE.PlaneGeometry(3.30, 1.42), floorShadowMainMat);
+floorShadowMain.rotation.x = -Math.PI / 2;
+floorShadowMain.position.set(0, FLOOR_Y, 0);
+floorShadowMain.renderOrder = 1;
+stackRoot.add(floorShadowMain);
+
+// Individual per-plate soft shadows that separate along Z as layers open
+function createLayerFloorShadow(order) {
+  const mat = new THREE.MeshBasicMaterial({
+    map: floorShadowTex,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2.70, 0.78), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(0, FLOOR_Y + 0.002 * order, 0);
+  mesh.renderOrder = 2 + order;
+  stackRoot.add(mesh);
+  return { mesh, mat };
+}
+const floorShadowL1 = createLayerFloorShadow(1);
+const floorShadowL2 = createLayerFloorShadow(2);
+const floorShadowL3 = createLayerFloorShadow(3);
+
+// Subtle Z-axis corner drafting guide hairlines connecting L1 -> L3 when separated
+const guidePositions = new Float32Array(4 * 2 * 3); // 4 corner segments
+const guideGeo = new THREE.BufferGeometry();
+guideGeo.setAttribute('position', new THREE.BufferAttribute(guidePositions, 3));
+const guideMat = new THREE.LineBasicMaterial({
+  color: 0x161719,
+  transparent: true,
+  opacity: 0,
+  depthWrite: false,
+});
+const zGuides = new THREE.LineSegments(guideGeo, guideMat);
+zGuides.renderOrder = 5;
+stackRoot.add(zGuides);
+
+function updateZGuides(zBack, zFront, opacity) {
+  const hw = PLANE_W * 0.5;
+  const hh = PLANE_H * 0.5;
+  const corners = [
+    [-hw, hh],
+    [hw, hh],
+    [hw, -hh],
+    [-hw, -hh],
+  ];
+  const arr = guideGeo.attributes.position.array;
+  for (let i = 0; i < 4; i++) {
+    const idx = i * 6;
+    arr[idx + 0] = corners[i][0];
+    arr[idx + 1] = corners[i][1];
+    arr[idx + 2] = zBack;
+    arr[idx + 3] = corners[i][0];
+    arr[idx + 4] = corners[i][1];
+    arr[idx + 5] = zFront;
+  }
+  guideGeo.attributes.position.needsUpdate = true;
+  guideMat.opacity = opacity;
+}
+
+// =============================================================================
+// LAYER 01 — BACKGROUND OVERPASS
+// =============================================================================
+const layer1Group = new THREE.Group();
+stackRoot.add(layer1Group);
+
+const photoGeo = new THREE.PlaneGeometry(PLANE_W, PLANE_H);
+
+// Soft gallery print elevation shadow behind Layer 01 (grounds the flat poster at depth = 0)
+const printShadowTex = createPrintElevationShadowTexture();
+const printShadowMat = new THREE.MeshBasicMaterial({
+  map: printShadowTex,
+  transparent: true,
+  opacity: 0.92,
+  depthWrite: false,
+  toneMapped: false,
+});
+const printShadowMesh = new THREE.Mesh(
+  new THREE.PlaneGeometry(PLANE_W * (512 / 400), PLANE_H * (640 / 512)),
+  printShadowMat
+);
+printShadowMesh.position.z = -0.045;
+printShadowMesh.renderOrder = 8;
+layer1Group.add(printShadowMesh);
+
+// Crisp satin studio print backing slab behind Layer 01 (gives real physical thickness in 3D!)
+const backingMat = new THREE.MeshPhysicalMaterial({
+  color: 0xe9e7e1,
+  metalness: 0.04,
+  roughness: 0.34,
+  clearcoat: 0.45,
+  clearcoatRoughness: 0.22,
+  envMapIntensity: 1.0,
+  transparent: true,
+  opacity: 1,
+});
+const backingSlab = new THREE.Mesh(new THREE.BoxGeometry(PLANE_W + 0.012, PLANE_H + 0.012, 0.028), backingMat);
+backingSlab.position.z = -0.016;
+backingSlab.renderOrder = 10;
+layer1Group.add(backingSlab);
+
+const layer1Mat = new THREE.ShaderMaterial({
+  uniforms: {
+    uMap: { value: null },
+    uOpacity: { value: 1.0 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D uMap;
+    uniform float uOpacity;
+    varying vec2 vUv;
+    void main() {
+      vec4 tex = texture2D(uMap, vUv);
+      gl_FragColor = vec4(tex.rgb, uOpacity);
+      #include <colorspace_fragment>
+    }
+  `,
+  transparent: true,
+  depthWrite: true,
+  toneMapped: false,
+});
+const layer1Mesh = new THREE.Mesh(photoGeo, layer1Mat);
+layer1Mesh.renderOrder = 11;
+layer1Group.add(layer1Mesh);
+
+// Grounded Porsche contact shadow directly on Layer 01 wet asphalt (fades as Z opens or Porsche hides)
+const roadShadowMat = new THREE.MeshBasicMaterial({
+  map: createPorscheRoadShadowTexture(),
+  transparent: true,
+  opacity: 0.85,
+  depthWrite: false,
+  toneMapped: false,
+});
+const roadShadowMesh = new THREE.Mesh(photoGeo, roadShadowMat);
+roadShadowMesh.position.z = 0.0025;
+roadShadowMesh.renderOrder = 12;
+layer1Group.add(roadShadowMesh);
+
+const layer1Frame = createMachinedFrame(PLANE_W, PLANE_H, 0.011, 0.022, 13);
+layer1Group.add(layer1Frame.group);
+
+// Subtle clean border shadow framing the flat print at depth = 0 (hairline print edge)
+const flatPrintBorderGeo = new THREE.EdgesGeometry(new THREE.PlaneGeometry(PLANE_W + 0.002, PLANE_H + 0.002));
+const flatPrintBorderMat = new THREE.LineBasicMaterial({
+  color: 0x161719,
+  transparent: true,
+  opacity: 0.09,
+  depthWrite: false,
+});
+const flatPrintBorder = new THREE.LineSegments(flatPrintBorderGeo, flatPrintBorderMat);
+flatPrintBorder.position.z = 0.005;
+flatPrintBorder.renderOrder = 14;
+layer1Group.add(flatPrintBorder);
+
+// =============================================================================
+// LAYER 02 — "911" TYPOGRAPHY PLATE (Live Charcoal <-> Signal Red #C8281E Sweep)
+// =============================================================================
+const layer2Group = new THREE.Group();
+stackRoot.add(layer2Group);
+
+// Ultra-clear museum optical glass sheet (invisible at depth = 0, softly emerges as depth opens)
+const layer2GlassMat = createOpticalGlassMaterial(20);
+const layer2Glass = new THREE.Mesh(photoGeo, layer2GlassMat);
+layer2Glass.position.z = -0.003;
+layer2Glass.renderOrder = 20;
+layer2Group.add(layer2Glass);
+
+const SIGNAL_RED_LINEAR = new THREE.Color('#C8281E');
+
+const layer2Mat = new THREE.ShaderMaterial({
+  uniforms: {
+    uMap: { value: null },
+    uOpacity: { value: 1.0 },
+    uRedProgress: { value: 0.0 }, // 0 = Charcoal, 1 = Signal Red
+    uSweepDir: { value: 1.0 },    // +1 forward (to Red), -1 reverse (to Charcoal)
+    uSignalRed: { value: SIGNAL_RED_LINEAR },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D uMap;
+    uniform float uOpacity;
+    uniform float uRedProgress;
+    uniform float uSweepDir;
+    uniform vec3 uSignalRed;
+    varying vec2 vUv;
+
+    void main() {
+      vec4 tex = texture2D(uMap, vUv);
+      float a = tex.a * uOpacity;
+      if (a < 0.002) discard;
+
+      // Directional diagonal pigment sweep across the 911 numerals (left-to-right both ways)
+      float coord = clamp(vUv.x * 0.72 + (1.0 - vUv.y) * 0.28, 0.0, 1.0);
+      float sweepCoord = uSweepDir > 0.0 ? coord : (1.0 - coord);
+      float feather = 0.24;
+      float edge = mix(-feather, 1.0 + feather, uRedProgress);
+      float mask = 1.0 - smoothstep(edge - feather, edge + feather, sweepCoord);
+
+      // Subtle print tone gradient on Signal Red so it feels matte physical ink
+      vec3 redInk = uSignalRed * mix(0.95, 1.03, vUv.y);
+      vec3 col = mix(tex.rgb, redInk, clamp(mask, 0.0, 1.0));
+
+      gl_FragColor = vec4(col, a);
+      #include <colorspace_fragment>
+    }
+  `,
+  transparent: true,
+  depthWrite: false,
+  toneMapped: false,
+});
+const layer2Mesh = new THREE.Mesh(photoGeo, layer2Mat);
+layer2Mesh.renderOrder = 21;
+layer2Group.add(layer2Mesh);
+
+const layer2Frame = createMachinedFrame(PLANE_W, PLANE_H, 0.009, 0.014, 22);
+layer2Group.add(layer2Frame.group);
+
+// =============================================================================
+// LAYER 03 — SILVER VINTAGE PORSCHE 911 CUTOUT
+// =============================================================================
+const layer3Group = new THREE.Group();
+stackRoot.add(layer3Group);
+
+const layer3GlassMat = createOpticalGlassMaterial(30);
+const layer3Glass = new THREE.Mesh(photoGeo, layer3GlassMat);
+layer3Glass.position.z = -0.003;
+layer3Glass.renderOrder = 30;
+layer3Group.add(layer3Glass);
+
+const layer3Mat = new THREE.ShaderMaterial({
+  uniforms: {
+    uMap: { value: null },
+    uOpacity: { value: 1.0 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform sampler2D uMap;
+    uniform float uOpacity;
+    varying vec2 vUv;
+    void main() {
+      vec4 tex = texture2D(uMap, vUv);
+      float a = tex.a * uOpacity;
+      if (a < 0.002) discard;
+      gl_FragColor = vec4(tex.rgb, a);
+      #include <colorspace_fragment>
+    }
+  `,
+  transparent: true,
+  depthWrite: false,
+  toneMapped: false,
+});
+const layer3Mesh = new THREE.Mesh(photoGeo, layer3Mat);
+layer3Mesh.renderOrder = 31;
+layer3Group.add(layer3Mesh);
+
+const layer3Frame = createMachinedFrame(PLANE_W, PLANE_H, 0.009, 0.014, 32);
+layer3Group.add(layer3Frame.group);
+
+// =============================================================================
+// UNIFIED RENDER STATE APPLICATOR (Shared by Deterministic Demo & Live Mode)
+// =============================================================================
+let prevBgVis = true;
+let prevTypeVis = true;
+let prevPorscheVis = true;
+let prevColorMode = 'charcoal';
+
+function applySceneState(state) {
+  const depthMm = clamp(state.depthMm, 0, MAX_DEPTH_MM);
+  const depthNorm = depthMm / MAX_DEPTH_MM;
+  const orbitDeg = state.orbitDeg;
+  const elevDeg = state.elevDeg;
+
+  const bgAlpha = clamp(state.bgAlpha, 0, 1);
+  const typeAlpha = clamp(state.typeAlpha, 0, 1);
+  const porscheAlpha = clamp(state.porscheAlpha, 0, 1);
+
+  // Subtle physical lift when a layer fades out/in
+  const porscheLift = (1 - porscheAlpha);
+  const typeLift = (1 - typeAlpha);
+
+  // Layer Z placement: tiny non-zero offsets at depth=0 prevent Z-fighting while looking 100% flat
+  const spread = depthNorm * MAX_Z_SPREAD;
+  const z1 = -spread;
+  const z2 = 0.003;
+  const z3 = spread + 0.006 + porscheLift * 0.16;
+
+  layer1Group.position.set(0, 0, z1);
+  layer2Group.position.set(0, typeLift * 0.03, z2 + typeLift * 0.08);
+  layer3Group.position.set(0, porscheLift * 0.045, z3);
+
+  // Layer 01 visual properties
+  layer1Mat.uniforms.uOpacity.value = bgAlpha;
+  layer1Mesh.visible = bgAlpha > 0.004;
+  backingMat.opacity = bgAlpha * smoothstep(0.01, 0.25, depthNorm);
+  backingSlab.visible = backingMat.opacity > 0.004;
+  flatPrintBorderMat.opacity = bgAlpha * (1 - smoothstep(0.02, 0.22, depthNorm)) * 0.09;
+  printShadowMat.opacity = bgAlpha * lerp(0.95, 0.24, smoothstep(0.0, 0.45, depthNorm));
+  printShadowMesh.visible = printShadowMat.opacity > 0.004;
+
+  // Porsche grounded road shadow on Layer 01: strong when flat & Porsche visible, fades out as depth opens
+  const shadowFactor = (1 - smoothstep(0.0, 0.36, depthNorm)) * porscheAlpha * bgAlpha;
+  roadShadowMat.opacity = 0.88 * shadowFactor;
+  roadShadowMesh.visible = roadShadowMat.opacity > 0.004;
+
+  // Machined acrylic frames & luminous optical glass sheets emerge smoothly as depth > 0
+  const sepGlass = smoothstep(0.03, 0.35, depthNorm);
+  const sepRail = smoothstep(0.02, 0.28, depthNorm);
+  const sweepAngleNorm = orbitDeg / 36.0;
+
+  layer1Frame.railMat.opacity = bgAlpha * sepRail * 0.82;
+  layer1Frame.lineMat.opacity = bgAlpha * sepRail * 0.08;
+  layer1Frame.group.visible = sepRail > 0.004 && bgAlpha > 0.004;
+
+  // Layer 02 ("911") visual properties + live Signal Red sweep
+  layer2Mat.uniforms.uOpacity.value = typeAlpha;
+  layer2Mat.uniforms.uRedProgress.value = clamp(state.redProgress, 0, 1);
+  layer2Mat.uniforms.uSweepDir.value = state.sweepDir >= 0 ? 1.0 : -1.0;
+  layer2Mesh.visible = typeAlpha > 0.004;
+
+  layer2GlassMat.uniforms.uOpacity.value = typeAlpha * sepGlass * 0.92;
+  layer2GlassMat.uniforms.uSweepAngle.value = sweepAngleNorm;
+  layer2Glass.visible = layer2GlassMat.uniforms.uOpacity.value > 0.004;
+  layer2Frame.railMat.opacity = typeAlpha * sepRail * 0.78;
+  layer2Frame.lineMat.opacity = typeAlpha * sepRail * 0.08;
+  layer2Frame.group.visible = sepRail > 0.004 && typeAlpha > 0.004;
+
+  // Layer 03 (Porsche 911) visual properties
+  layer3Mat.uniforms.uOpacity.value = porscheAlpha;
+  layer3Mesh.visible = porscheAlpha > 0.004;
+
+  layer3GlassMat.uniforms.uOpacity.value = porscheAlpha * sepGlass * 0.95;
+  layer3GlassMat.uniforms.uSweepAngle.value = sweepAngleNorm + 0.14;
+  layer3Glass.visible = layer3GlassMat.uniforms.uOpacity.value > 0.004;
+  layer3Frame.railMat.opacity = porscheAlpha * sepRail * 0.84;
+  layer3Frame.lineMat.opacity = porscheAlpha * sepRail * 0.09;
+  layer3Frame.group.visible = sepRail > 0.004 && porscheAlpha > 0.004;
+
+  // Z-axis whisper-light corner drafting hairlines between back & front visible plate
+  const guideOpacity = sepGlass * 0.068 * Math.min(bgAlpha, Math.max(typeAlpha, porscheAlpha));
+  const zGuideFront = porscheAlpha > 0.05 ? spread + 0.006 : 0.003;
+  updateZGuides(z1, zGuideFront, guideOpacity);
+  zGuides.visible = guideOpacity > 0.003;
+
+  // Studio floor shadows: tight grounded shadow when flat -> widens + splits into 3 per-layer shadows when expanded
+  const anyVisible = Math.max(bgAlpha, typeAlpha, porscheAlpha);
+  floorShadowMain.scale.set(1.0 + depthNorm * 0.08, 1.0 + depthNorm * 0.98, 1);
+  floorShadowMainMat.opacity = anyVisible * lerp(0.76, 0.36, sepGlass);
+
+  floorShadowL1.mesh.position.z = z1;
+  floorShadowL1.mat.opacity = bgAlpha * sepGlass * 0.76;
+  floorShadowL2.mesh.position.z = z2;
+  floorShadowL2.mat.opacity = typeAlpha * sepGlass * 0.48;
+  floorShadowL3.mesh.position.z = spread + 0.006;
+  floorShadowL3.mat.opacity = porscheAlpha * sepGlass * 0.68;
+
+  // Camera orbit & subtle architectural dolly-out as layers spread so stack stays luxuriously framed
+  const yawRad = THREE.MathUtils.degToRad(orbitDeg);
+  const pitchRad = THREE.MathUtils.degToRad(elevDeg);
+  const camDist = lerp(8.38, 9.02, easeOutCubic(depthNorm));
+
+  camera.position.set(
+    Math.sin(yawRad) * Math.cos(pitchRad) * camDist,
+    Math.sin(pitchRad) * camDist,
+    Math.cos(yawRad) * Math.cos(pitchRad) * camDist
+  );
+  camera.lookAt(0, 0, 0);
+
+  // Sync Inspector Dock UI DOM (pure GPU transforms + crisp tabular numerals)
+  const ratio = depthNorm;
+  depthFillEl.style.transform = `scaleX(${ratio.toFixed(4)})`;
+  const trackW = Math.max(1, anchors.sliderRight - anchors.sliderLeft);
+  depthThumbPosEl.style.transform = `translate3d(${(ratio * trackW).toFixed(2)}px, 0, 0)`;
+  depthThumbEl.classList.toggle('is-grabbed', Boolean(state.sliderGrabbed));
+  depthValueEl.textContent = `${Math.round(depthMm)} mm`;
+  depthSliderEl.setAttribute('aria-valuenow', String(Math.round(depthMm)));
+
+  const roundedOrbit = Math.round(orbitDeg);
+  orbitValueEl.textContent = roundedOrbit > 0 ? `+${roundedOrbit}°` : `${roundedOrbit}°`;
+
+  // Layer pills visibility & press feedback
+  const bgOn = state.bgVisible;
+  const typeOn = state.typeVisible;
+  const porscheOn = state.porscheVisible;
+
+  if (bgOn !== prevBgVis) {
+    btnBg.classList.toggle('is-hidden', !bgOn);
+    btnBg.setAttribute('aria-pressed', String(bgOn));
+    btnBg.querySelector('[data-eye]').innerHTML = bgOn ? EYE_OPEN_SVG : EYE_OFF_SVG;
+    prevBgVis = bgOn;
+  }
+  if (typeOn !== prevTypeVis) {
+    btnType.classList.toggle('is-hidden', !typeOn);
+    btnType.setAttribute('aria-pressed', String(typeOn));
+    btnType.querySelector('[data-eye]').innerHTML = typeOn ? EYE_OPEN_SVG : EYE_OFF_SVG;
+    prevTypeVis = typeOn;
+  }
+  if (porscheOn !== prevPorscheVis) {
+    btnPorsche.classList.toggle('is-hidden', !porscheOn);
+    btnPorsche.setAttribute('aria-pressed', String(porscheOn));
+    btnPorsche.querySelector('[data-eye]').innerHTML = porscheOn ? EYE_OPEN_SVG : EYE_OFF_SVG;
+    prevPorscheVis = porscheOn;
+  }
+
+  btnPorsche.classList.toggle('is-hovered', Boolean(state.porscheHover));
+  btnPorsche.classList.toggle('is-pressed', Boolean(state.porschePress));
+  btnRed.classList.toggle('is-pressed', Boolean(state.redPress));
+  btnCharcoal.classList.toggle('is-pressed', Boolean(state.charcoalPress));
+
+  // Color swatch segmented indicator & inline swatch chip
+  const indT = clamp(state.colorIndicatorT, 0, 1);
+  segIndicatorEl.style.transform = `translate3d(${(indT * 100).toFixed(2)}%, 0, 0)`;
+
+  const colorMode = indT >= 0.5 ? 'red' : 'charcoal';
+  if (colorMode !== prevColorMode) {
+    btnCharcoal.classList.toggle('is-active', colorMode === 'charcoal');
+    btnRed.classList.toggle('is-active', colorMode === 'red');
+    btnCharcoal.setAttribute('aria-checked', String(colorMode === 'charcoal'));
+    btnRed.setAttribute('aria-checked', String(colorMode === 'red'));
+    prevColorMode = colorMode;
+  }
+
+  // Live-blended inline mini swatch in the "911 type" pill
+  const rC = Math.round(lerp(22, 200, indT));
+  const gC = Math.round(lerp(23, 40, indT));
+  const bC = Math.round(lerp(25, 30, indT));
+  pillTypeSwatch.style.backgroundColor = `rgb(${rC}, ${gC}, ${bC})`;
+
+  // Vector macOS Cursor + subtle click ring
+  if (state.cursor && state.cursor.opacity > 0.002) {
+    const cx = state.cursor.x;
+    const cy = state.cursor.y;
+    const cs = state.cursor.scale ?? 1;
+    demoCursorEl.style.opacity = state.cursor.opacity.toFixed(3);
+    demoCursorEl.style.transform = `translate3d(${cx.toFixed(2)}px, ${cy.toFixed(2)}px, 0) scale(${cs.toFixed(3)})`;
+  } else {
+    demoCursorEl.style.opacity = '0';
+  }
+
+  if (state.ring && state.ring.opacity > 0.002) {
+    clickRingEl.style.opacity = state.ring.opacity.toFixed(3);
+    clickRingEl.style.transform = `translate3d(${state.ring.x.toFixed(2)}px, ${state.ring.y.toFixed(2)}px, 0) scale(${state.ring.scale.toFixed(3)})`;
+  } else {
+    clickRingEl.style.opacity = '0';
+  }
+
+  renderer.render(scene, camera);
+}
+
+// =============================================================================
+// DETERMINISTIC 12.0s SEAMLESS LOOP CHOREOGRAPHY (window.renderAt(t))
+// =============================================================================
+function evaluateDemoState(tNorm) {
+  // Wrap cleanly so t=1.000 produces exact same state as t=0.000
+  const t = ((tNorm % 1) + 1) % 1;
+  const s = t * DURATION_S; // 0.00 -> 12.00 seconds
+
+  // 1. LAYER DEPTH (0 mm -> 260 mm -> 0 mm)
+  // Asymmetric responsive ease-out curve (fast tactile pickup, silky weighted settle)
+  const easeDrag = (x) => {
+    const t0 = clamp(x, 0, 1);
+    return 1 - Math.pow(1 - t0, 2.35) * (1 - 0.32 * t0);
+  };
+  let depthMm = 0;
+  let sliderGrabbed = false;
+
+  if (s >= 0.88 && s < 2.78) {
+    const p = phase(s, 0.88, 2.78);
+    depthMm = DEMO_DEPTH_MM * easeDrag(p);
+    sliderGrabbed = true;
+  } else if (s >= 2.78 && s < 7.60) {
+    depthMm = DEMO_DEPTH_MM;
+    if (s >= 7.52) sliderGrabbed = true;
+  } else if (s >= 7.60 && s < 9.72) {
+    const p = phase(s, 7.60, 9.72);
+    depthMm = DEMO_DEPTH_MM * (1 - easeDrag(p));
+    sliderGrabbed = true;
+  } else {
+    depthMm = 0;
+    if (s >= 0.82 && s < 0.88) sliderGrabbed = true;
+  }
+
+  // 2. 3D CAMERA ORBIT & ELEVATION
+  // Phase A (0.88 -> 2.95): 0 -> +34 deg, elev 0 -> +8.0 deg (follows depth drag with 170ms physical follow-through)
+  // Phase B (2.95 -> 5.36): gentle calm poise drift +34 -> +36 deg during Porsche toggle reveal
+  // Phase C (5.36 -> 7.56): silky hero sweep +36 -> -28 deg showcasing Signal Red from both angles
+  // Phase D (7.60 -> 9.88): smooth return -28 -> 0 deg synchronized with magnetic re-assembly
+  let orbitDeg = 0;
+  let elevDeg = 0;
+
+  if (s >= 0.88 && s < 2.95) {
+    const p = phase(s, 0.88, 2.95);
+    orbitDeg = lerp(0, 34, easeDrag(p));
+    elevDeg = lerp(0, 7.2, easeDrag(p));
+  } else if (s >= 2.95 && s < 5.36) {
+    const p = phase(s, 2.95, 5.36);
+    orbitDeg = lerp(34, 36.0, easeInOutCubic(p));
+    elevDeg = 7.2;
+  } else if (s >= 5.36 && s < 7.56) {
+    const p = phase(s, 5.36, 7.56);
+    const sweepEase = 0.5 - 0.5 * Math.cos(Math.PI * p);
+    orbitDeg = lerp(36.0, -28, sweepEase);
+    elevDeg = lerp(7.2, 6.2, Math.sin(p * Math.PI));
+  } else if (s >= 7.56 && s < 9.88) {
+    const p = phase(s, 7.56, 9.88);
+    orbitDeg = lerp(-28, 0, easeDrag(p));
+    elevDeg = lerp(7.2, 0, easeDrag(p));
+  }
+
+  // 3. PORSCHE 911 LAYER VISIBILITY TOGGLE
+  // Click OFF at 3.24s (220ms graceful lift + fade), holds OFF cleanly past 4.50s (t=0.375!),
+  // Click ON at 4.62s (240ms crisp settle back onto Z-plane)
+  const porscheVisible = !(s >= 3.24 && s < 4.62);
+  let porscheAlpha = 1.0;
+  if (s >= 3.24 && s < 3.46) {
+    porscheAlpha = 1.0 - easeOutExpo(phase(s, 3.24, 3.46));
+  } else if (s >= 3.46 && s < 4.62) {
+    porscheAlpha = 0.0;
+  } else if (s >= 4.62 && s < 4.86) {
+    porscheAlpha = easeOutQuint(phase(s, 4.62, 4.86));
+  }
+
+  // 4. TYPE COLOR ("911": Charcoal <-> Signal Red #C8281E)
+  // Click Signal Red at 5.36s -> 460ms diagonal ink sweep (0 -> 1)
+  // Click Charcoal at 10.68s -> 460ms reverse sweep (1 -> 0), settled well before 12.0s!
+  let redProgress = 0.0;
+  let sweepDir = 1.0;
+  let colorIndicatorT = 0.0;
+
+  if (s >= 5.36 && s < 10.68) {
+    sweepDir = 1.0;
+    redProgress = easeOutCubic(phase(s, 5.36, 5.82));
+    colorIndicatorT = easeOutQuart(phase(s, 5.36, 5.56));
+  } else if (s >= 10.68 && s < 11.20) {
+    sweepDir = -1.0;
+    redProgress = 1.0 - easeOutCubic(phase(s, 10.68, 11.14));
+    colorIndicatorT = 1.0 - easeOutQuart(phase(s, 10.68, 10.88));
+  }
+
+  // 5. VECTOR MACOS CURSOR CHOREOGRAPHY (Curved Bezier arcs + tactile presses)
+  const pRestStart = { x: 640, y: 1368 };
+  const pSlider0 = { x: sliderXForMm(0), y: anchors.sliderY };
+  const pSlider260 = { x: sliderXForMm(DEMO_DEPTH_MM), y: anchors.sliderY };
+  const pPorscheEye = { x: anchors.porschePillX, y: anchors.porschePillY };
+  const pRedBtn = { x: anchors.redBtnX, y: anchors.redBtnY };
+  const pCharcoalBtn = { x: anchors.charcoalBtnX, y: anchors.charcoalBtnY };
+  const pRestEnd = { x: 640, y: 1368 };
+
+  let cur = { x: pRestStart.x, y: pRestStart.y, opacity: 0, scale: 1 };
+  let porscheHover = false;
+  let porschePress = false;
+  let redPress = false;
+  let charcoalPress = false;
+
+  if (s >= 0.14 && s < 0.82) {
+    // Enter on curved arc onto Depth slider thumb (0 mm)
+    const p = easeOutQuint(phase(s, 0.14, 0.82));
+    const pos = bezier2D(pRestStart, pSlider0, { x: 460, y: 1270 }, p);
+    cur.x = pos.x;
+    cur.y = pos.y;
+    cur.opacity = smoothstep(0.14, 0.34, s);
+  } else if (s >= 0.82 && s < 2.86) {
+    // Grab + Drag Depth 0 -> 260 mm + Release
+    cur.x = sliderXForMm(depthMm);
+    cur.y = anchors.sliderY;
+    cur.opacity = 1;
+    cur.scale = sliderGrabbed ? 0.90 : 1.0;
+  } else if (s >= 2.86 && s < 3.20) {
+    // Glide up-right on natural arc to Porsche 911 eye toggle
+    const p = easeOutQuint(phase(s, 2.86, 3.20));
+    const pos = bezier2D(pSlider260, pPorscheEye, { x: pSlider260.x + 85, y: pPorscheEye.y - 10 }, p);
+    cur.x = pos.x;
+    cur.y = pos.y;
+    cur.opacity = 1;
+    porscheHover = p > 0.72;
+  } else if (s >= 3.20 && s < 4.72) {
+    // Hover & Click Porsche OFF (3.24s), poised hold, Click Porsche ON (4.62s)
+    cur.x = pPorscheEye.x;
+    cur.y = pPorscheEye.y;
+    cur.opacity = 1;
+    porscheHover = true;
+    const press1 = s >= 3.20 && s < 3.31;
+    const press2 = s >= 4.58 && s < 4.69;
+    porschePress = press1 || press2;
+    cur.scale = porschePress ? 0.88 : 1.0;
+  } else if (s >= 4.72 && s < 5.32) {
+    // Glide gracefully down-left on wide arc to Signal red swatch
+    const p = easeOutQuint(phase(s, 4.72, 5.32));
+    const pos = bezier2D(pPorscheEye, pRedBtn, { x: 640, y: 1220 }, p);
+    cur.x = pos.x;
+    cur.y = pos.y;
+    cur.opacity = 1;
+  } else if (s >= 5.32 && s < 5.66) {
+    // Click Signal red (5.36s)
+    cur.x = pRedBtn.x;
+    cur.y = pRedBtn.y;
+    cur.opacity = 1;
+    redPress = s >= 5.32 && s < 5.44;
+    cur.scale = redPress ? 0.88 : 1.0;
+  } else if (s >= 5.66 && s < 6.46) {
+    // Glide calmly back to Depth thumb (260 mm) while camera sweeps across to -28 deg
+    const p = easeInOutCubic(phase(s, 5.66, 6.46));
+    const pos = bezier2D(pRedBtn, pSlider260, { x: 540, y: 1192 }, p);
+    cur.x = pos.x;
+    cur.y = pos.y;
+    cur.opacity = 1;
+  } else if (s >= 6.46 && s < 7.52) {
+    // Poised wait at slider thumb while -28 deg hero orbit lands
+    cur.x = pSlider260.x;
+    cur.y = pSlider260.y;
+    cur.opacity = 1;
+  } else if (s >= 7.52 && s < 9.80) {
+    // Grab + Drag Depth 260 -> 0 mm + Release
+    cur.x = sliderXForMm(depthMm);
+    cur.y = anchors.sliderY;
+    cur.opacity = 1;
+    cur.scale = sliderGrabbed ? 0.90 : 1.0;
+  } else if (s >= 9.80 && s < 10.64) {
+    // Hold briefly at 0 mm then glide down-right to Charcoal swatch
+    const p = easeOutQuint(phase(s, 10.12, 10.64));
+    const pos = bezier2D(pSlider0, pCharcoalBtn, { x: pSlider0.x + 28, y: 1218 }, p);
+    cur.x = pos.x;
+    cur.y = pos.y;
+    cur.opacity = 1;
+  } else if (s >= 10.64 && s < 10.94) {
+    // Click Charcoal (10.68s)
+    cur.x = pCharcoalBtn.x;
+    cur.y = pCharcoalBtn.y;
+    cur.opacity = 1;
+    charcoalPress = s >= 10.64 && s < 10.76;
+    cur.scale = charcoalPress ? 0.88 : 1.0;
+  } else if (s >= 10.94 && s < 11.78) {
+    // Clean exit down-right back to parked offstage position & fade out before t = 1.000
+    const p = easeInOutCubic(phase(s, 10.94, 11.78));
+    const pos = bezier2D(pCharcoalBtn, pRestEnd, { x: 480, y: 1290 }, p);
+    cur.x = pos.x;
+    cur.y = pos.y;
+    cur.opacity = 1.0 - smoothstep(11.42, 11.76, s);
+  }
+
+  // Subtle tactile click feedback ring on the 4 discrete button clicks
+  let ring = { x: -100, y: -100, opacity: 0, scale: 0.5 };
+  const clickEvents = [
+    { time: 3.24, x: pPorscheEye.x, y: pPorscheEye.y },
+    { time: 4.62, x: pPorscheEye.x, y: pPorscheEye.y },
+    { time: 5.36, x: pRedBtn.x, y: pRedBtn.y },
+    { time: 10.68, x: pCharcoalBtn.x, y: pCharcoalBtn.y },
+  ];
+  for (const ev of clickEvents) {
+    if (s >= ev.time && s < ev.time + 0.28) {
+      const rp = phase(s, ev.time, ev.time + 0.28);
+      ring = {
+        x: ev.x,
+        y: ev.y,
+        opacity: (1 - easeOutCubic(rp)) * 0.42,
+        scale: lerp(0.55, 1.55, easeOutQuart(rp)),
+      };
+      break;
+    }
+  }
+
+  return {
+    depthMm,
+    orbitDeg,
+    elevDeg,
+    bgVisible: true,
+    typeVisible: true,
+    porscheVisible,
+    bgAlpha: 1.0,
+    typeAlpha: 1.0,
+    porscheAlpha,
+    redProgress,
+    sweepDir,
+    colorIndicatorT,
+    sliderGrabbed,
+    porscheHover,
+    porschePress,
+    redPress,
+    charcoalPress,
+    cursor: cur,
+    ring,
+  };
+}
+
+// Mandatory deterministic render contract
+window.renderAt = function renderAt(t) {
+  const state = evaluateDemoState(t);
+  applySceneState(state);
+};
+
+// =============================================================================
+// LIVE INTERACTIVE MODE (Outside ?export=1 — drag 3D orbit, slider, toggles, color)
+// =============================================================================
+let interactiveMode = false;
+const live = {
+  targetDepthMm: 0,
+  depthMm: 0,
+  targetOrbitDeg: 0,
+  orbitDeg: 0,
+  targetElevDeg: 0,
+  elevDeg: 0,
+  bgVisible: true,
+  typeVisible: true,
+  porscheVisible: true,
+  bgAlpha: 1,
+  typeAlpha: 1,
+  porscheAlpha: 1,
+  targetRed: 0,
+  redProgress: 0,
+  sweepDir: 1,
+  colorIndicatorT: 0,
+  sliderGrabbed: false,
+  isOrbitDragging: false,
+  dragStartX: 0,
+  dragStartY: 0,
+  dragOriginOrbit: 0,
+  dragOriginElev: 0,
+};
+
+function enterInteractiveMode(fromDemoT) {
+  if (interactiveMode) return;
+  const snap = evaluateDemoState(fromDemoT);
+  live.targetDepthMm = live.depthMm = snap.depthMm;
+  live.targetOrbitDeg = live.orbitDeg = snap.orbitDeg;
+  live.targetElevDeg = live.elevDeg = snap.elevDeg;
+  live.bgVisible = snap.bgVisible;
+  live.typeVisible = snap.typeVisible;
+  live.porscheVisible = snap.porscheVisible;
+  live.bgAlpha = snap.bgAlpha;
+  live.typeAlpha = snap.typeAlpha;
+  live.porscheAlpha = snap.porscheAlpha;
+  live.targetRed = snap.redProgress >= 0.5 ? 1 : 0;
+  live.redProgress = snap.redProgress;
+  live.sweepDir = snap.sweepDir;
+  live.colorIndicatorT = snap.colorIndicatorT;
+  interactiveMode = true;
+}
+
+let previewStartMs = performance.now();
+function currentDemoT() {
+  return ((performance.now() - previewStartMs) / 1000 / DURATION_S) % 1;
+}
+
+if (!IS_EXPORT) {
+  // Dragging 3D canvas to orbit smoothly
+  canvasEl.addEventListener('pointerdown', (e) => {
+    enterInteractiveMode(currentDemoT());
+    live.isOrbitDragging = true;
+    live.dragStartX = e.clientX;
+    live.dragStartY = e.clientY;
+    live.dragOriginOrbit = live.targetOrbitDeg;
+    live.dragOriginElev = live.targetElevDeg;
+    canvasEl.setPointerCapture(e.pointerId);
+  });
+
+  canvasEl.addEventListener('pointermove', (e) => {
+    if (!live.isOrbitDragging) return;
+    const dx = (e.clientX - live.dragStartX) / (currentStageScale || 1);
+    const dy = (e.clientY - live.dragStartY) / (currentStageScale || 1);
+    live.targetOrbitDeg = clamp(live.dragOriginOrbit + dx * 0.16, -48, 48);
+    live.targetElevDeg = clamp(live.dragOriginElev + dy * 0.08, -12, 18);
+  });
+
+  const endOrbitDrag = (e) => {
+    if (!live.isOrbitDragging) return;
+    live.isOrbitDragging = false;
+    try { canvasEl.releasePointerCapture(e.pointerId); } catch (_) {}
+  };
+  canvasEl.addEventListener('pointerup', endOrbitDrag);
+  canvasEl.addEventListener('pointercancel', endOrbitDrag);
+
+  // Tactile Depth slider with pointer capture
+  const updateSliderFromPointer = (clientX) => {
+    const rect = depthSliderEl.getBoundingClientRect();
+    const frac = clamp((clientX - rect.left) / Math.max(1, rect.width), 0, 1);
+    live.targetDepthMm = frac * MAX_DEPTH_MM;
+  };
+
+  depthSliderEl.addEventListener('pointerdown', (e) => {
+    enterInteractiveMode(currentDemoT());
+    live.sliderGrabbed = true;
+    depthSliderEl.setPointerCapture(e.pointerId);
+    updateSliderFromPointer(e.clientX);
+  });
+
+  depthSliderEl.addEventListener('pointermove', (e) => {
+    if (!live.sliderGrabbed) return;
+    updateSliderFromPointer(e.clientX);
+  });
+
+  const endSliderDrag = (e) => {
+    if (!live.sliderGrabbed) return;
+    live.sliderGrabbed = false;
+    try { depthSliderEl.releasePointerCapture(e.pointerId); } catch (_) {}
+  };
+  depthSliderEl.addEventListener('pointerup', endSliderDrag);
+  depthSliderEl.addEventListener('pointercancel', endSliderDrag);
+
+  // Layer toggles
+  btnBg.addEventListener('click', () => {
+    enterInteractiveMode(currentDemoT());
+    live.bgVisible = !live.bgVisible;
+  });
+  btnType.addEventListener('click', () => {
+    enterInteractiveMode(currentDemoT());
+    live.typeVisible = !live.typeVisible;
+  });
+  btnPorsche.addEventListener('click', () => {
+    enterInteractiveMode(currentDemoT());
+    live.porscheVisible = !live.porscheVisible;
+  });
+
+  // Color swatches
+  btnCharcoal.addEventListener('click', () => {
+    enterInteractiveMode(currentDemoT());
+    live.sweepDir = -1;
+    live.targetRed = 0;
+  });
+  btnRed.addEventListener('click', () => {
+    enterInteractiveMode(currentDemoT());
+    live.sweepDir = 1;
+    live.targetRed = 1;
+  });
+}
+
+let lastLiveMs = performance.now();
+function previewLoop(nowMs) {
+  if (!interactiveMode) {
+    window.renderAt(currentDemoT());
+  } else {
+    const dt = Math.min(0.05, (nowMs - lastLiveMs) / 1000);
+    const kFast = 1 - Math.exp(-16 * dt);
+    const kSmooth = 1 - Math.exp(-10 * dt);
+    const kSweep = 1 - Math.exp(-7 * dt);
+
+    live.depthMm = lerp(live.depthMm, live.targetDepthMm, kFast);
+    live.orbitDeg = lerp(live.orbitDeg, live.targetOrbitDeg, kSmooth);
+    live.elevDeg = lerp(live.elevDeg, live.targetElevDeg, kSmooth);
+    live.bgAlpha = lerp(live.bgAlpha, live.bgVisible ? 1 : 0, kFast);
+    live.typeAlpha = lerp(live.typeAlpha, live.typeVisible ? 1 : 0, kFast);
+    live.porscheAlpha = lerp(live.porscheAlpha, live.porscheVisible ? 1 : 0, kFast);
+    live.redProgress = lerp(live.redProgress, live.targetRed, kSweep);
+    live.colorIndicatorT = lerp(live.colorIndicatorT, live.targetRed, kFast);
+
+    applySceneState({
+      depthMm: live.depthMm,
+      orbitDeg: live.orbitDeg,
+      elevDeg: live.elevDeg,
+      bgVisible: live.bgVisible,
+      typeVisible: live.typeVisible,
+      porscheVisible: live.porscheVisible,
+      bgAlpha: live.bgAlpha,
+      typeAlpha: live.typeAlpha,
+      porscheAlpha: live.porscheAlpha,
+      redProgress: live.redProgress,
+      sweepDir: live.sweepDir,
+      colorIndicatorT: live.colorIndicatorT,
+      sliderGrabbed: live.sliderGrabbed,
+      porscheHover: false,
+      porschePress: false,
+      redPress: false,
+      charcoalPress: false,
+      cursor: { x: 0, y: 0, opacity: 0, scale: 1 },
+      ring: { x: 0, y: 0, opacity: 0, scale: 0.5 },
+    });
+  }
+  lastLiveMs = nowMs;
+  requestAnimationFrame(previewLoop);
+}
+
+// =============================================================================
+// 4K ASSET LOADER & READINESS GATE
+// =============================================================================
+function loadHighResTexture(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = async () => {
+      try {
+        if (img.decode) await img.decode();
+      } catch (_) {}
+      const maxSize = renderer.capabilities.maxTextureSize || 4096;
+      let source = img;
+      if (img.naturalWidth > maxSize || img.naturalHeight > maxSize) {
+        const scale = Math.min(maxSize / img.naturalWidth, maxSize / img.naturalHeight);
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * scale);
+        c.height = Math.round(img.naturalHeight * scale);
+        const ctx = c.getContext('2d');
+        ctx.drawImage(img, 0, 0, c.width, c.height);
+        source = c;
+      }
+      const tex = new THREE.Texture(source);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter;
+      tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+      tex.needsUpdate = true;
+      resolve(tex);
+    };
+    img.onerror = (err) => reject(new Error(`Failed to load texture: ${url}`));
+    img.src = url;
+  });
+}
+
+async function boot() {
+  if (document.fonts && document.fonts.ready) {
+    await document.fonts.ready;
+  }
+
+  const [texBg, texType, texPorsche] = await Promise.all([
+    loadHighResTexture('../assets/01_layer_bg.jpg'),
+    loadHighResTexture('../assets/02_layer_911_type.png'),
+    loadHighResTexture('../assets/03_layer_porsche.png'),
+  ]);
+
+  layer1Mat.uniforms.uMap.value = texBg;
+  layer2Mat.uniforms.uMap.value = texType;
+  layer3Mat.uniforms.uMap.value = texPorsche;
+
+  // Force upfront GPU texture upload so first renderAt(0) frame has zero blank flicker
+  renderer.initTexture(texBg);
+  renderer.initTexture(texType);
+  renderer.initTexture(texPorsche);
+
+  fitStageToWindow();
+  measureAnchors();
+
+  // Render exact t = 0 frame before signaling readiness
+  window.renderAt(0);
+  window.__SCENE_READY__ = true;
+
+  if (!IS_EXPORT) {
+    previewStartMs = performance.now();
+    lastLiveMs = previewStartMs;
+    requestAnimationFrame(previewLoop);
+  }
+
+  // Clean WebGL disposal on teardown
+  window.addEventListener('beforeunload', () => {
+    texBg.dispose();
+    texType.dispose();
+    texPorsche.dispose();
+    floorShadowTex.dispose();
+    printShadowTex.dispose();
+    roadShadowMat.map.dispose();
+    photoGeo.dispose();
+    guideGeo.dispose();
+    flatPrintBorderGeo.dispose();
+    envRenderTarget.dispose();
+    renderer.dispose();
+  });
+}
+
+boot().catch((err) => {
+  console.error('Boot error:', err);
+});
+</script>
+</body>
+</html>

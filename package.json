@@ -1,0 +1,19 @@
+{
+  "name": "porsche-911-spatial",
+  "version": "0.1.0",
+  "description": "Multi-engine 2.5D spatial & parallax study (WebGL2/Three.js, GSAP, Blender bpy)",
+  "type": "module",
+  "author": "r1vak",
+  "license": "MIT",
+  "scripts": {
+    "check": "node --check capture_web.mjs && node --check export_parallel.mjs && node --check make_audio.mjs && node --check make_variant_audios.mjs",
+    "audio": "node make_audio.mjs",
+    "audio:variants": "node make_variant_audios.mjs"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.50.0"
+  }
+}

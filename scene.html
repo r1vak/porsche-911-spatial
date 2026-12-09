@@ -1,0 +1,1314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Nano Banana 3 — Porsche 911 Dynamic 4K Launch Cut (GSAP 3.13+)</title>
+  <style>
+    :root {
+      --bg-paper:         #F2F1ED;
+      --surface-alpha-a:  #E2E1DC;
+      --surface-alpha-b:  #D5D3CD;
+      --ink-primary:      #161719;
+      --ink-secondary:    #5E6065;
+      --ink-inactive:     #8C8A84;
+      --rule-hairline:    #D8D6D0;
+      --accent-signal:    #C8281E;
+      --ink-dusk:         #F2F1ED;
+      --ink-dusk-muted:   rgba(242, 241, 237, 0.72);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #101215;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: "Helvetica Neue", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: geometricPrecision;
+    }
+
+    #stage {
+      width: 1080px;
+      height: 1350px;
+      position: relative;
+      overflow: hidden;
+      background: var(--bg-paper);
+      transform-origin: center center;
+      user-select: none;
+    }
+
+    /* ============================================================
+       STATIONARY BARE SWISS EDITORIAL HEADER (Dark + Dusk-Clipped Light Twin)
+       Inverts letter-by-letter right at the moving dusk curtain!
+    ============================================================ */
+    .top-header-layer {
+      position: absolute;
+      inset: 0;
+      z-index: 60;
+      pointer-events: none;
+    }
+    #top-header-light-wrap {
+      z-index: 62;
+      will-change: clip-path;
+    }
+    .top-header-inner {
+      position: absolute;
+      left: 48px;
+      top: 28px;
+      width: 984px;
+      height: 24px;
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+    }
+    .hdr-brand {
+      font-size: 20px;
+      font-weight: 500;
+      letter-spacing: -0.015em;
+      line-height: 1;
+    }
+    .hdr-phase {
+      font-size: 18px;
+      font-weight: 400;
+      letter-spacing: -0.005em;
+      line-height: 1;
+      white-space: nowrap;
+    }
+    .hdr-dark .hdr-brand { color: var(--ink-primary); }
+    .hdr-dark .hdr-phase { color: var(--ink-secondary); }
+    .hdr-light .hdr-brand { color: var(--ink-dusk); }
+    .hdr-light .hdr-phase { color: var(--ink-dusk-muted); }
+
+    /* ============================================================
+       MAIN CAMERA RIG (Act I & IV subtle optical settle)
+    ============================================================ */
+    #camera-rig {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1350px;
+      transform-origin: 50% 35%;
+      will-change: transform;
+      z-index: 10;
+    }
+
+    .layer-plate {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1080px;
+      height: 1350px;
+      transform-origin: 50% 50%;
+      overflow: hidden;
+      will-change: transform, opacity;
+    }
+
+    .full-img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center center;
+      display: block;
+      pointer-events: none;
+    }
+
+    /* Crisp Swiss card border revealed ONLY after triptych columns separate */
+    .plate-border {
+      position: absolute;
+      inset: 0;
+      border: 3.5px solid var(--rule-hairline); /* scales to crisp ~1px at 0.289 scale */
+      pointer-events: none;
+      z-index: 30;
+      opacity: 0;
+    }
+
+    /* Unified warm stone alpha grid (appears ONLY post-clearance in Triptych!) */
+    .alpha-grid-plate {
+      position: absolute;
+      inset: 0;
+      background-color: var(--surface-alpha-a);
+      background-image:
+        linear-gradient(45deg, var(--surface-alpha-b) 25%, transparent 25%),
+        linear-gradient(-45deg, var(--surface-alpha-b) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, var(--surface-alpha-b) 75%),
+        linear-gradient(-45deg, transparent 75%, var(--surface-alpha-b) 75%);
+      /* At 0.2889 scale, 110px pattern -> exact 31.8px (~16px crisp screen cells) */
+      background-size: 110px 110px;
+      background-position: 0 0, 0 55px, 55px -55px, -55px 0;
+      z-index: 1;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* ============================================================
+       Z:10 — LAYER 01: BACKGROUND OVERPASS (Daylight + Dusk Storm Twin)
+    ============================================================ */
+    #plate-bg { z-index: 10; }
+
+    #bg-motion {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      transform-origin: 50% 80%;
+      will-change: transform;
+    }
+
+    #bg-dusk-wrap {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      will-change: clip-path;
+    }
+    #bg-dusk-img {
+      filter: brightness(0.46) contrast(1.24) saturate(0.72) hue-rotate(8deg);
+    }
+    #bg-dusk-grade {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        180deg,
+        rgba(10, 17, 28, 0.56) 0%,
+        rgba(14, 21, 32, 0.22) 55%,
+        rgba(8, 12, 18, 0.40) 100%
+      );
+      pointer-events: none;
+    }
+
+    /* ============================================================
+       Z:15-16 — INTERLEAVED VALLEY MIST & MID-PLANE STORM RAIN
+    ============================================================ */
+    #mist-mid {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1350px;
+      z-index: 15;
+      pointer-events: none;
+      opacity: 0;
+    }
+    #rain-mid-wrap {
+      position: absolute;
+      inset: 0;
+      z-index: 16;
+      pointer-events: none;
+      will-change: clip-path;
+    }
+    #rain-mid {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1350px;
+    }
+
+    /* ============================================================
+       Z:28 — SWISS Z-SANDWICHED KINETIC GRAPHICS
+       Strictly IN FRONT OF red "911" (z:25) and BEHIND silver Porsche (z:40)!
+    ============================================================ */
+    #swiss-z-plane {
+      position: absolute;
+      inset: 0;
+      z-index: 28;
+      pointer-events: none;
+      opacity: 0;
+    }
+    #z-datum-rule {
+      position: absolute;
+      left: 48px;
+      top: 722px;
+      width: 984px;
+      height: 1px;
+      background: rgba(246, 245, 242, 0.72);
+      transform-origin: left center;
+    }
+    .z-tick {
+      position: absolute;
+      top: -4px;
+      width: 1px;
+      height: 9px;
+      background: rgba(246, 245, 242, 0.88);
+    }
+    .z-tick.l { left: 126px; }
+    .z-tick.r { right: 126px; }
+
+    #z-ribbon-clip {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 730px;
+      height: 46px;
+      overflow: hidden;
+      clip-path: inset(0px 48px 0px 48px);
+    }
+    #z-ribbon-text {
+      position: absolute;
+      left: 0;
+      top: 4px;
+      font-size: 26px;
+      font-weight: 500;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: rgba(246, 245, 242, 0.94);
+      white-space: nowrap;
+      will-change: transform;
+    }
+
+    /* ============================================================
+       Z:25 — LAYER 02: GIANT "911" (Charcoal -> Signal Red -> Dusk White)
+    ============================================================ */
+    #plate-type { z-index: 25; }
+
+    #type-clip-box {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      overflow: hidden;
+    }
+    #type-motion {
+      position: absolute;
+      inset: 0;
+      transform-origin: 50% 80%;
+      will-change: transform;
+    }
+    #img-type-charcoal {
+      z-index: 2;
+    }
+    #type-red-wrap {
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      will-change: clip-path;
+    }
+    #img-type-red {
+      filter: url(#tint-signal-red);
+    }
+    #type-white-wrap {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      will-change: clip-path;
+    }
+    #img-type-white {
+      filter: url(#tint-dusk-white);
+      opacity: 0.95;
+    }
+
+    /* ============================================================
+       Z:30-32 — LOWER CANYON MIST & VOLUMETRIC OVERPASS LIGHT SHAFT (BEHIND CAR!)
+    ============================================================ */
+    #mist-front {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1350px;
+      z-index: 30;
+      pointer-events: none;
+      opacity: 0;
+    }
+
+    #light-shaft-wrap {
+      position: absolute;
+      inset: 0;
+      z-index: 32;
+      overflow: hidden;
+      pointer-events: none;
+      mix-blend-mode: screen;
+      opacity: 0;
+    }
+    #light-shaft-beam {
+      position: absolute;
+      top: -15%;
+      left: 0;
+      width: 380px;
+      height: 130%;
+      background: linear-gradient(
+        90deg,
+        rgba(220, 232, 248, 0) 0%,
+        rgba(220, 232, 248, 0.14) 36%,
+        rgba(244, 248, 255, 0.28) 50%,
+        rgba(220, 232, 248, 0.12) 66%,
+        rgba(220, 232, 248, 0) 100%
+      );
+      transform: skewX(-18deg);
+      filter: blur(24px);
+      will-change: transform;
+    }
+
+    /* ============================================================
+       Z:40 — LAYER 03: SILVER PORSCHE 911 (Daylight + Dusk Twin + Shadow + Taillights)
+    ============================================================ */
+    #plate-car { z-index: 40; }
+
+    #car-motion {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      transform-origin: 50% 80%;
+      will-change: transform;
+    }
+
+    #car-reflection {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      pointer-events: none;
+      opacity: 0;
+      overflow: hidden;
+      clip-path: inset(80.6% 0 0 0);
+    }
+    #car-reflection img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleY(-1) translateY(-65.4%) skewX(-3deg);
+      filter: blur(5px) brightness(0.72) contrast(1.12);
+      -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0.40) 81%, rgba(0,0,0,0.10) 91%, rgba(0,0,0,0) 99%);
+      mask-image: linear-gradient(to bottom, rgba(0,0,0,0.40) 81%, rgba(0,0,0,0.10) 91%, rgba(0,0,0,0) 99%);
+    }
+
+    #car-shadow {
+      position: absolute;
+      left: 112px;
+      top: 1034px;
+      width: 856px;
+      height: 122px;
+      z-index: 2;
+      pointer-events: none;
+      opacity: 0;
+      transform-origin: 50% 50%;
+    }
+    .sh-ambient {
+      position: absolute;
+      left: -26px;
+      top: 30px;
+      width: 895px;
+      height: 78px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse 55% 45% at 48% 50%, rgba(10, 12, 16, 0.34) 0%, rgba(10, 12, 16, 0) 100%);
+      filter: blur(20px);
+      transform: rotate(3.4deg);
+    }
+    .sh-core {
+      position: absolute;
+      left: 22px;
+      top: 28px;
+      width: 780px;
+      height: 44px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse 52% 48% at 48% 54%, rgba(6, 8, 10, 0.80) 0%, rgba(8, 10, 13, 0.44) 52%, rgba(8, 10, 13, 0) 100%);
+      filter: blur(9px);
+      transform: rotate(3.4deg);
+    }
+
+    #img-car-day { z-index: 3; }
+
+    #car-dusk-wrap {
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      will-change: clip-path;
+    }
+    #img-car-dusk {
+      filter: brightness(0.84) contrast(1.16) saturate(0.95);
+    }
+
+    /* Precision Porsche Rear Taillight Bar Ignition + Dusk Wet Road Reflection */
+    #taillight-glow {
+      position: absolute;
+      left: 568px;
+      top: 936px;
+      width: 386px;
+      height: 52px;
+      z-index: 8;
+      pointer-events: none;
+      opacity: 0;
+      mix-blend-mode: screen;
+    }
+    .tl-red {
+      position: absolute;
+      left: 88px;
+      top: 10px;
+      width: 276px;
+      height: 28px;
+      border-radius: 14px;
+      background: radial-gradient(ellipse 52% 55% at 50% 50%, rgba(255, 58, 30, 0.98) 0%, rgba(228, 34, 16, 0.56) 56%, rgba(228, 34, 16, 0) 100%);
+      filter: blur(10px);
+    }
+    .tl-amber {
+      position: absolute;
+      left: 10px;
+      top: 11px;
+      width: 84px;
+      height: 26px;
+      border-radius: 13px;
+      background: radial-gradient(ellipse 50% 55% at 50% 50%, rgba(255, 174, 42, 0.92) 0%, rgba(255, 136, 18, 0.40) 56%, rgba(255, 136, 18, 0) 100%);
+      filter: blur(9px);
+    }
+    .tl-road {
+      position: absolute;
+      left: 52px;
+      top: 126px;
+      width: 340px;
+      height: 42px;
+      border-radius: 50%;
+      background: radial-gradient(ellipse 50% 50% at 50% 50%, rgba(232, 42, 22, 0.17) 0%, rgba(232, 42, 22, 0) 100%);
+      filter: blur(16px);
+    }
+
+    /* ============================================================
+       Z:44-50 — FOREGROUND STORM RAIN, SPLIT CURTAIN HAIRLINE & FLAT LOOP LOCK
+    ============================================================ */
+    #rain-front-wrap {
+      position: absolute;
+      inset: 0;
+      z-index: 44;
+      pointer-events: none;
+      will-change: clip-path;
+    }
+    #rain-front {
+      position: absolute;
+      inset: 0;
+      width: 1080px;
+      height: 1350px;
+    }
+
+    #split-cursor {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 2px;
+      height: 1350px;
+      background: linear-gradient(
+        180deg,
+        rgba(242, 241, 237, 0.18) 0%,
+        rgba(242, 241, 237, 0.82) 50%,
+        rgba(242, 241, 237, 0.18) 100%
+      );
+      z-index: 48;
+      opacity: 0;
+      pointer-events: none;
+      will-change: transform, opacity;
+    }
+
+    #flat-original {
+      position: absolute;
+      inset: 0;
+      z-index: 50;
+      pointer-events: none;
+      opacity: 1;
+    }
+
+    /* ============================================================
+       Z:55 — ACT II TRIPTYCH LABELS & SIGNAL RED SPOTLIGHT RAIL
+    ============================================================ */
+    #triptych-ui {
+      position: absolute;
+      left: 48px;
+      top: 850px;
+      width: 984px;
+      z-index: 55;
+      pointer-events: none;
+      opacity: 0;
+    }
+    .trip-track {
+      position: relative;
+      width: 984px;
+      height: 1px;
+      background: var(--rule-hairline);
+    }
+    #triptych-rule {
+      position: absolute;
+      left: 0;
+      top: -1px;
+      width: 312px;
+      height: 2px;
+      background: var(--accent-signal);
+      transform-origin: left center;
+      will-change: transform;
+    }
+    .trip-labels {
+      display: flex;
+      gap: 24px;
+      margin-top: 15px;
+    }
+    .trip-lbl-col {
+      width: 312px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .trip-lbl-title {
+      font-size: 18px;
+      font-weight: 400;
+      letter-spacing: -0.01em;
+      color: var(--ink-inactive);
+      line-height: 1.2;
+    }
+    .trip-lbl-spec {
+      font-size: 15px;
+      font-weight: 400;
+      color: #A3A19B;
+      line-height: 1.2;
+    }
+    .trip-lbl-col.is-active .trip-lbl-title {
+      font-weight: 500;
+      color: var(--ink-primary);
+    }
+    .trip-lbl-col.is-active .trip-lbl-spec {
+      color: var(--ink-secondary);
+    }
+
+    /* ============================================================
+       Z:58 — STAGE C MINIMAL DUSK SIGNATURE (Inside 12% safe zone, y=1172px)
+    ============================================================ */
+    #end-signature {
+      position: absolute;
+      left: 48px;
+      top: 1172px;
+      width: 984px;
+      display: flex;
+      align-items: baseline;
+      justify-content: flex-start;
+      z-index: 58;
+      opacity: 0;
+      pointer-events: none;
+    }
+    .sig-left {
+      font-size: 19px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+      color: var(--ink-dusk);
+      text-shadow: 0 1px 12px rgba(6, 10, 16, 0.55);
+    }
+
+    #wm-badge {
+      position: absolute;
+      right: 48px;
+      bottom: 24px;
+      font-size: 14px;
+      font-weight: 500;
+      color: rgba(242, 241, 237, 0.50);
+      z-index: 65;
+      display: none;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <!-- Inline SVG Color Matrix Filters (zero CORS, preserves 100% native 4K alpha edges) -->
+  <svg width="0" height="0" style="position:absolute; pointer-events:none;" aria-hidden="true">
+    <defs>
+      <filter id="tint-signal-red" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="
+          0 0 0 0 0.784
+          0 0 0 0 0.157
+          0 0 0 0 0.118
+          0 0 0 1 0
+        " />
+      </filter>
+      <filter id="tint-dusk-white" color-interpolation-filters="sRGB">
+        <feColorMatrix type="matrix" values="
+          0 0 0 0 0.957
+          0 0 0 0 0.961
+          0 0 0 0 0.969
+          0 0 0 1 0
+        " />
+      </filter>
+    </defs>
+  </svg>
+
+  <div id="stage">
+    <!-- Persistent Bare Header (Dark Ink for Daylight / Paper) -->
+    <div class="top-header-layer hdr-dark" id="top-header-dark">
+      <div class="top-header-inner">
+        <span class="hdr-brand">Nano Banana 3</span>
+        <span class="hdr-phase" id="phase-dark">Flat image</span>
+      </div>
+    </div>
+
+    <!-- Synchronized Dusk-Clipped Light Header Twin (inverts cleanly at the moving split line!) -->
+    <div class="top-header-layer hdr-light" id="top-header-light-wrap">
+      <div class="top-header-inner">
+        <span class="hdr-brand">Nano Banana 3</span>
+        <span class="hdr-phase" id="phase-light">Live dusk grade</span>
+      </div>
+    </div>
+
+    <!-- MAIN 4K CAMERA RIG -->
+    <div id="camera-rig">
+      <!-- Z:10 LAYER 01: INPAINTED OVERPASS BACKGROUND -->
+      <div class="layer-plate" id="plate-bg">
+        <div id="bg-motion">
+          <img class="full-img" src="assets/01_layer_bg.jpg" alt="Inpainted overpass background" />
+          <div id="bg-dusk-wrap">
+            <img class="full-img" id="bg-dusk-img" src="assets/01_layer_bg.jpg" alt="" />
+            <div id="bg-dusk-grade"></div>
+          </div>
+        </div>
+        <div class="plate-border" id="border-bg"></div>
+      </div>
+
+      <!-- Z:15-16 INTERLEAVED VALLEY MIST & MID-PLANE STORM RAIN -->
+      <canvas id="mist-mid" width="1080" height="1350"></canvas>
+      <div id="rain-mid-wrap">
+        <canvas id="rain-mid" width="1080" height="1350"></canvas>
+      </div>
+
+      <!-- Z:28 SWISS Z-SANDWICHED GRAPHICS (In front of red 911, behind silver Porsche roof!) -->
+      <div id="swiss-z-plane">
+        <div id="z-datum-rule">
+          <div class="z-tick l"></div>
+          <div class="z-tick r"></div>
+        </div>
+        <div id="z-ribbon-clip">
+          <div id="z-ribbon-text">PORSCHE 911 &nbsp;&nbsp;&nbsp; STUTTGART &nbsp;&nbsp;&nbsp; PORSCHE 911 &nbsp;&nbsp;&nbsp; STUTTGART &nbsp;&nbsp;&nbsp; PORSCHE 911</div>
+        </div>
+      </div>
+
+      <!-- Z:25 LAYER 02: GIANT "911" (Charcoal -> Signal Red -> Dusk Off-White) -->
+      <div class="layer-plate" id="plate-type">
+        <div class="alpha-grid-plate" id="alpha-type"></div>
+        <div id="type-clip-box">
+          <div id="type-motion">
+            <img class="full-img" id="img-type-charcoal" src="assets/02_layer_911_type.png" alt="911 typography" />
+            <div id="type-red-wrap">
+              <img class="full-img" id="img-type-red" src="assets/02_layer_911_type.png" alt="" />
+            </div>
+            <div id="type-white-wrap">
+              <img class="full-img" id="img-type-white" src="assets/02_layer_911_type.png" alt="" />
+            </div>
+          </div>
+        </div>
+        <div class="plate-border" id="border-type"></div>
+      </div>
+
+      <!-- Z:30-32 LOWER CANYON MIST & VOLUMETRIC OVERPASS LIGHT SHAFT (Behind car!) -->
+      <canvas id="mist-front" width="1080" height="1350"></canvas>
+      <div id="light-shaft-wrap">
+        <div id="light-shaft-beam"></div>
+      </div>
+
+      <!-- Z:40 LAYER 03: SILVER PORSCHE 911 (Daylight + Crisp Dusk Silver + Taillights) -->
+      <div class="layer-plate" id="plate-car">
+        <div class="alpha-grid-plate" id="alpha-car"></div>
+        <div id="car-motion">
+          <div id="car-reflection">
+            <img src="assets/03_layer_porsche.png" alt="" />
+          </div>
+          <div id="car-shadow">
+            <div class="sh-ambient"></div>
+            <div class="sh-core"></div>
+          </div>
+          <img class="full-img" id="img-car-day" src="assets/03_layer_porsche.png" alt="Porsche 911 cutout" />
+          <div id="car-dusk-wrap">
+            <img class="full-img" id="img-car-dusk" src="assets/03_layer_porsche.png" alt="" />
+          </div>
+          <div id="taillight-glow">
+            <div class="tl-road"></div>
+            <div class="tl-amber"></div>
+            <div class="tl-red"></div>
+          </div>
+        </div>
+        <div class="plate-border" id="border-car"></div>
+      </div>
+
+      <!-- Z:44-48 FOREGROUND RAIN & VERTICAL SPLIT CURTAIN HAIRLINE -->
+      <div id="rain-front-wrap">
+        <canvas id="rain-front" width="1080" height="1350"></canvas>
+      </div>
+      <div id="split-cursor"></div>
+
+      <!-- Z:50 EXACT ORIGINAL 4K POSTER (Pixel-identical t=0.000 & t=1.000 lock) -->
+      <div id="flat-original">
+        <img class="full-img" src="assets/00_flat_original.jpg" alt="Original Porsche 911 poster" />
+      </div>
+    </div>
+
+    <!-- ACT II TRIPTYCH LABELS & SIGNAL RED SPOTLIGHT RAIL -->
+    <div id="triptych-ui">
+      <div class="trip-track">
+        <div id="triptych-rule"></div>
+      </div>
+      <div class="trip-labels">
+        <div class="trip-lbl-col" id="tlbl-1">
+          <span class="trip-lbl-title">Background</span>
+          <span class="trip-lbl-spec">Inpainted</span>
+        </div>
+        <div class="trip-lbl-col" id="tlbl-2">
+          <span class="trip-lbl-title">Typography</span>
+          <span class="trip-lbl-spec">Alpha PNG</span>
+        </div>
+        <div class="trip-lbl-col" id="tlbl-3">
+          <span class="trip-lbl-title">Porsche 911</span>
+          <span class="trip-lbl-spec">Alpha PNG</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- STAGE C BARE SWISS DUSK SIGNATURE -->
+    <div id="end-signature">
+      <span class="sig-left">One image, three layers</span>
+    </div>
+
+    <div id="wm-badge"></div>
+  </div>
+
+  <!-- Local GSAP 3.13+ -->
+  <script src="vendor/gsap.min.js"></script>
+  <script>
+    window.__SCENE_READY__ = false;
+
+    const DURATION = 13.50;
+    const STAGE_W = 1080;
+    const STAGE_H = 1350;
+    const S_TRIP = 312 / 1080;       // 0.28889 -> exact 312x390 upright plates
+    const S_LIFT = S_TRIP * 1.045;   // 0.30189 -> crisp wave lift, >= 10px guaranteed air gap!
+    const TRIP_Y = -35;
+    const LIFT_Y = -47;
+
+    const clamp = (v, lo = 0, hi = 1) => Math.min(hi, Math.max(lo, v));
+    const phase = (sec, s, e) => clamp((sec - s) / Math.max(1e-6, e - s), 0, 1);
+    const smoothstep = (x) => x * x * (3 - 2 * x);
+
+    // Deterministic PRNG (mulberry32)
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0; a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    // ------------------------------------------------------------
+    // DETERMINISTIC VOLUMETRIC ALPINE MIST (2 Z-PLANES)
+    // ------------------------------------------------------------
+    function buildMistPuffs(seed, count, yMin, yMax, rMin, rMax, aMin, aMax) {
+      const rand = mulberry32(seed);
+      const puffs = [];
+      for (let i = 0; i < count; i++) {
+        puffs.push({
+          x0: rand() * (STAGE_W + 780) - 390,
+          y0: yMin + rand() * (yMax - yMin),
+          rx: rMin + rand() * (rMax - rMin),
+          ry: (rMin + rand() * (rMax - rMin)) * (0.35 + rand() * 0.22),
+          speed: 38 + rand() * 68,
+          alpha: aMin + rand() * (aMax - aMin),
+          phaseOffset: rand() * Math.PI * 2,
+        });
+      }
+      return puffs;
+    }
+
+    const midMistPuffs = buildMistPuffs(91111, 22, 200, 740, 220, 460, 0.055, 0.13);
+    const frontMistPuffs = buildMistPuffs(91122, 12, 580, 940, 180, 360, 0.030, 0.07);
+
+    function drawMist(ctx, puffs, sec, globalAlpha, darkTint = 0) {
+      ctx.clearRect(0, 0, STAGE_W, STAGE_H);
+      if (globalAlpha <= 0.002) return;
+      const wrapW = STAGE_W + 960;
+      const rCol = Math.round(238 - darkTint * 52);
+      const gCol = Math.round(242 - darkTint * 42);
+      const bCol = Math.round(246 - darkTint * 24);
+      for (let i = 0; i < puffs.length; i++) {
+        const p = puffs[i];
+        let x = (p.x0 - sec * p.speed) % wrapW;
+        if (x < -480) x += wrapW;
+        const y = p.y0 + Math.sin(sec * 0.55 + p.phaseOffset) * 12;
+        const a = p.alpha * globalAlpha;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(1, p.ry / p.rx);
+        const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, p.rx);
+        grad.addColorStop(0, `rgba(${rCol}, ${gCol}, ${bCol}, ${a.toFixed(4)})`);
+        grad.addColorStop(0.52, `rgba(${rCol}, ${gCol}, ${bCol}, ${(a * 0.45).toFixed(4)})`);
+        grad.addColorStop(1, `rgba(${rCol}, ${gCol}, ${bCol}, 0)`);
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.rx, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    // ------------------------------------------------------------
+    // DETERMINISTIC 2-PLANE ALPINE STORM RAIN + TARMAC SPLASH GLINTS
+    // ------------------------------------------------------------
+    function buildRainDrops(seed, count, lenMin, lenMax, spdMin, spdMax, wMin, wMax, aMin, aMax) {
+      const rand = mulberry32(seed);
+      const drops = [];
+      for (let i = 0; i < count; i++) {
+        drops.push({
+          x0: rand() * (STAGE_W + 400) - 100,
+          y0: rand() * (STAGE_H + 300) - 150,
+          len: lenMin + rand() * (lenMax - lenMin),
+          spd: spdMin + rand() * (spdMax - spdMin),
+          w: wMin + rand() * (wMax - wMin),
+          a: aMin + rand() * (aMax - aMin),
+        });
+      }
+      return drops;
+    }
+
+    function buildSplashes(seed, count) {
+      const rand = mulberry32(seed);
+      const s = [];
+      for (let i = 0; i < count; i++) {
+        s.push({
+          x: 60 + rand() * (STAGE_W - 120),
+          y: 1135 + rand() * 175,
+          period: 0.42 + rand() * 0.55,
+          offset: rand() * 2.0,
+          maxR: 6 + rand() * 10,
+        });
+      }
+      return s;
+    }
+
+    const midRainDrops = buildRainDrops(77401, 115, 28, 56, 1400, 1850, 0.9, 1.25, 0.20, 0.38);
+    const frontRainDrops = buildRainDrops(77402, 46, 48, 88, 2100, 2700, 1.1, 1.65, 0.16, 0.30);
+    const roadSplashes = buildSplashes(77403, 28);
+
+    const RAIN_SLANT = Math.tan((11 * Math.PI) / 180); // crisp 11-degree alpine wind slant
+
+    function drawRain(ctx, drops, sec, globalAlpha, splashes = null) {
+      ctx.clearRect(0, 0, STAGE_W, STAGE_H);
+      if (globalAlpha <= 0.005) return;
+      ctx.save();
+      ctx.lineCap = "round";
+      const wrapH = STAGE_H + 260;
+      const wrapW = STAGE_W + 380;
+      for (let i = 0; i < drops.length; i++) {
+        const d = drops[i];
+        const y = ((d.y0 + sec * d.spd) % wrapH) - 130;
+        const x = ((d.x0 - sec * d.spd * RAIN_SLANT) % wrapW + wrapW) % wrapW - 140;
+        const dx = -d.len * RAIN_SLANT;
+        const dy = d.len;
+        const a = d.a * globalAlpha;
+        ctx.strokeStyle = `rgba(222, 234, 248, ${a.toFixed(3)})`;
+        ctx.lineWidth = d.w;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + dx, y + dy);
+        ctx.stroke();
+      }
+
+      if (splashes) {
+        for (let i = 0; i < splashes.length; i++) {
+          const sp = splashes[i];
+          const p = ((sec + sp.offset) % sp.period) / sp.period;
+          if (p < 0.45) {
+            const u = p / 0.45;
+            const r = sp.maxR * u;
+            const a = (1 - u) * 0.28 * globalAlpha;
+            ctx.strokeStyle = `rgba(226, 236, 248, ${a.toFixed(3)})`;
+            ctx.lineWidth = 1.0;
+            ctx.beginPath();
+            ctx.ellipse(sp.x, sp.y, r, r * 0.26, 0, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    // Cache canvases & DOM refs
+    const mistMidEl = document.getElementById("mist-mid");
+    const mistFrontEl = document.getElementById("mist-front");
+    const ctxMistMid = mistMidEl.getContext("2d");
+    const ctxMistFront = mistFrontEl.getContext("2d");
+    const ctxRainMid = document.getElementById("rain-mid").getContext("2d");
+    const ctxRainFront = document.getElementById("rain-front").getContext("2d");
+
+    const phaseDarkEl = document.getElementById("phase-dark");
+    const phaseLightEl = document.getElementById("phase-light");
+    const typeClipEl = document.getElementById("type-clip-box");
+    const endSigEl = document.getElementById("end-signature");
+    const camRigEl = document.getElementById("camera-rig");
+    const bgMotionEl = document.getElementById("bg-motion");
+    const typeMotionEl = document.getElementById("type-motion");
+    const carMotionEl = document.getElementById("car-motion");
+    const bgDuskEl = document.getElementById("bg-dusk-wrap");
+    const typeWhiteEl = document.getElementById("type-white-wrap");
+    const carDuskEl = document.getElementById("car-dusk-wrap");
+    const rainMidWrapEl = document.getElementById("rain-mid-wrap");
+    const rainFrontWrapEl = document.getElementById("rain-front-wrap");
+    const hdrDarkEl = document.getElementById("top-header-dark");
+    const hdrLightWrapEl = document.getElementById("top-header-light-wrap");
+    const splitCursorEl = document.getElementById("split-cursor");
+    const tripLbls = [
+      document.getElementById("tlbl-1"),
+      document.getElementById("tlbl-2"),
+      document.getElementById("tlbl-3"),
+    ];
+
+    const params = new URLSearchParams(window.location.search);
+    const wmText = params.get("wm");
+    if (wmText) {
+      const wmEl = document.getElementById("wm-badge");
+      wmEl.textContent = wmText;
+      wmEl.style.display = "block";
+    }
+
+    const stageEl = document.getElementById("stage");
+    const isExport = params.get("export") === "1";
+    function fitPreview() {
+      if (isExport) {
+        stageEl.style.transform = "none";
+        return;
+      }
+      const scale = Math.min(window.innerWidth / STAGE_W, window.innerHeight / STAGE_H) * 0.96;
+      stageEl.style.transform = `scale(${scale.toFixed(4)})`;
+    }
+    window.addEventListener("resize", fitPreview);
+    fitPreview();
+
+    // ============================================================
+    // SINGLE PAUSED GSAP 3.13+ MASTER TIMELINE (13.50s · 120 BPM)
+    // ============================================================
+    gsap.ticker.lagSmoothing(0);
+
+    // Deterministic t = 0 state (pixel-identical to t = 1.000!)
+    gsap.set("#camera-rig", { scale: 1.028, x: 0, y: 0 });
+    gsap.set("#flat-original", { autoAlpha: 1 });
+    gsap.set(["#plate-bg", "#plate-type", "#plate-car"], { x: 0, y: 0, scale: 1, autoAlpha: 1 });
+    gsap.set(["#border-bg", "#border-type", "#border-car"], { autoAlpha: 0 });
+    gsap.set(["#alpha-type", "#alpha-car"], { autoAlpha: 0 });
+
+    gsap.set("#bg-motion", { scale: 1, x: 0, y: 0 });
+    gsap.set("#type-motion", { scale: 1, x: 0, y: 0 });
+    gsap.set("#car-motion", { scale: 1, x: 0, y: 0 });
+    gsap.set("#type-red-wrap", { clipPath: "inset(0% 100% 0% 0%)", autoAlpha: 1 });
+
+    // Single stage-space split curtain controller (inverse-scaled per layer in renderAt -> ZERO stair-step!)
+    const splitState = { x: 0, cursorAlpha: 0 };
+
+    gsap.set("#swiss-z-plane", { autoAlpha: 0 });
+    gsap.set("#z-datum-rule", { scaleX: 0 });
+    gsap.set("#z-ribbon-text", { x: 240 });
+
+    gsap.set("#light-shaft-wrap", { autoAlpha: 0 });
+    gsap.set("#light-shaft-beam", { x: -420 });
+
+    gsap.set("#car-shadow", { autoAlpha: 0.72, scaleY: 1 });
+    gsap.set("#car-reflection", { autoAlpha: 0.45 });
+    gsap.set("#taillight-glow", { autoAlpha: 0 });
+
+    gsap.set("#triptych-ui", { autoAlpha: 0, y: 12, force3D: false });
+    gsap.set("#triptych-rule", { x: 0, scaleX: 0 });
+    gsap.set("#end-signature", { autoAlpha: 0, y: 12, force3D: false });
+
+    const tl = gsap.timeline({ paused: true, defaults: { ease: "power3.out" } });
+
+    // ------------------------------------------------------------
+    // ACT I (0.00s -> 1.35s): Confident 4K Optical Lens Settle
+    // ------------------------------------------------------------
+    tl.to("#camera-rig", { scale: 1.000, duration: 1.25, ease: "expo.out" }, 0.00);
+    tl.to("#flat-original", { autoAlpha: 0, duration: 0.35, ease: "sine.inOut" }, 0.92);
+
+    // ------------------------------------------------------------
+    // ACT II (1.35s -> 3.55s): Fast, Electric Zero-Collision 3-Col Triptych Wave!
+    // ------------------------------------------------------------
+    // Pull back as one unified flat poster onto #F2F1ED warm Swiss paper
+    tl.to(["#plate-bg", "#plate-type", "#plate-car"], {
+      scale: S_TRIP,
+      y: TRIP_Y,
+      duration: 0.42,
+      ease: "power3.out",
+    }, 1.35);
+
+    // Hide ground shadow/reflection cleanly before car peels right
+    tl.to(["#car-shadow", "#car-reflection"], { autoAlpha: 0, duration: 0.14, ease: "none" }, 1.48);
+
+    // 50% overlap: BG peels left (-336) & Porsche peels right (+336) with transparent backgrounds -> ZERO gray box collisions!
+    tl.to("#plate-bg",  { x: -336, duration: 0.56, ease: "expo.out" }, 1.56);
+    tl.to("#plate-car", { x: +336, duration: 0.56, ease: "expo.out" }, 1.56);
+
+    // Reveal unified stone alpha grids + crisp hairlines + column labels strictly AFTER horizontal clearance (1.84s)!
+    tl.to(["#alpha-type", "#alpha-car"], { autoAlpha: 1, duration: 0.24, ease: "power2.out" }, 1.84);
+    tl.to(["#border-bg", "#border-type", "#border-car"], { autoAlpha: 1, duration: 0.24, ease: "power2.out" }, 1.84);
+    tl.to("#triptych-ui", { autoAlpha: 1, y: 0, duration: 0.34, ease: "power3.out", force3D: false }, 1.86);
+
+    // Snappy 3-Beat Sequential Spotlight Wave (120 BPM momentum — guaranteed >=10px paper gutter on every frame!)
+    // Wave 1: Col 1 (Background)
+    tl.to("#plate-bg", { y: LIFT_Y, scale: S_LIFT, duration: 0.25, ease: "expo.out" }, 2.15);
+    tl.to("#triptych-rule", { scaleX: 1, duration: 0.26, ease: "expo.out" }, 2.15);
+    tl.to("#plate-bg", { y: TRIP_Y, scale: S_TRIP, duration: 0.24, ease: "power2.inOut" }, 2.52);
+
+    // Wave 2: Col 2 (Typography — 35% overlap)
+    tl.to("#plate-type", { y: LIFT_Y, scale: S_LIFT, duration: 0.25, ease: "expo.out" }, 2.50);
+    tl.to("#triptych-rule", { x: 336, duration: 0.26, ease: "expo.out" }, 2.50);
+    tl.to("#plate-type", { y: TRIP_Y, scale: S_TRIP, duration: 0.24, ease: "power2.inOut" }, 2.90);
+
+    // Wave 3: Col 3 (Porsche 911 — 35% overlap)
+    tl.to("#plate-car", { y: LIFT_Y, scale: S_LIFT, duration: 0.25, ease: "expo.out" }, 2.88);
+    tl.to("#triptych-rule", { x: 672, duration: 0.26, ease: "expo.out" }, 2.88);
+    tl.to("#plate-car", { y: TRIP_Y, scale: S_TRIP, duration: 0.24, ease: "power2.inOut" }, 3.28);
+
+    // ------------------------------------------------------------
+    // ACT III — KINETIC 4K RE-ASSEMBLY (3.50s -> 5.65s)
+    // ------------------------------------------------------------
+    // Exit Triptych chrome + Col 2 & 3 COMPLETELY by 3.68s BEFORE BG expands at 3.70s (ZERO overlap!)
+    tl.to("#triptych-rule", { scaleX: 0, transformOrigin: "right center", duration: 0.16, ease: "power2.in" }, 3.50);
+    tl.to("#triptych-ui", { autoAlpha: 0, y: 14, duration: 0.18, ease: "power2.in", force3D: false }, 3.50);
+    tl.to(["#plate-type", "#plate-car"], { autoAlpha: 0, y: TRIP_Y + 24, duration: 0.18, ease: "power2.in" }, 3.50);
+    tl.to("#border-bg", { autoAlpha: 0, duration: 0.16, ease: "none" }, 3.58);
+
+    // Col 1 (Inpainted Overpass BG) expands straight into FULL-BLEED 4K starting cleanly at 3.70s!
+    tl.to("#plate-bg", {
+      x: 0,
+      y: 0,
+      scale: 1,
+      duration: 0.54,
+      ease: "expo.out",
+    }, 3.70);
+
+    // Prep Layer 02 ("911") cleanly off-stage behind sloped guardrail at 3.96s
+    tl.set("#plate-type", { x: 0, y: 0, scale: 1, autoAlpha: 0 }, 3.96);
+    tl.set(["#alpha-type", "#border-type"], { autoAlpha: 0 }, 3.96);
+    tl.set("#type-motion", { y: 690, scale: 1 }, 3.96);
+
+    // Beat 2 (4.15s -> 4.95s): Monumental "911" launches UP from behind sloped concrete guardrail!
+    tl.set("#plate-type", { autoAlpha: 1 }, 4.14);
+    tl.to("#type-motion", { y: 0, duration: 0.80, ease: "expo.out" }, 4.15);
+
+    // Prep Layer 03 (Silver Porsche) cleanly at 4.56s
+    tl.set("#plate-car", { x: 0, y: 0, scale: 1, autoAlpha: 0, clipPath: "inset(0% 100% 0% 0%)" }, 4.56);
+    tl.set(["#alpha-car", "#border-car"], { autoAlpha: 0 }, 4.56);
+    tl.set("#car-motion", { y: -12, scale: 1 }, 4.56);
+    tl.set("#car-shadow", { autoAlpha: 0, scaleY: 0.86 }, 4.56);
+
+    // Beat 3 (4.75s -> 5.65s): Grounded Optical Reveal + Authentic Chassis Suspension Bounce + Taillight Flash!
+    tl.set("#plate-car", { autoAlpha: 1 }, 4.74);
+    tl.to("#plate-car", { clipPath: "inset(0% 0% 0% 0%)", duration: 0.50, ease: "expo.out" }, 4.75);
+    tl.to("#car-shadow", { autoAlpha: 0.72, duration: 0.36, ease: "power3.out" }, 4.82);
+    tl.to("#car-reflection", { autoAlpha: 0.45, duration: 0.38, ease: "power3.out" }, 4.84);
+
+    // Physical suspension compress (-12 -> +2) & rebound (+2 -> 0) — 0px sideways slide!
+    tl.to("#car-motion", { y: 2, duration: 0.18, ease: "power3.in" }, 5.12);
+    tl.to("#car-shadow", { scaleY: 1.07, duration: 0.18, ease: "power3.in" }, 5.12);
+    tl.to("#car-motion", { y: 0, duration: 0.28, ease: "power2.out" }, 5.30);
+    tl.to("#car-shadow", { scaleY: 1.00, duration: 0.28, ease: "power2.out" }, 5.30);
+
+    // Taillight relay ignition flash (5.28 -> 5.65)
+    tl.to("#taillight-glow", { autoAlpha: 0.92, duration: 0.14, ease: "expo.out" }, 5.28);
+    tl.to("#taillight-glow", { autoAlpha: 0.40, duration: 0.24, ease: "power2.out" }, 5.42);
+
+    // ------------------------------------------------------------
+    // STAGE A (5.65s -> 7.50s): Signal Red Paint Sweep + Crisp Z-Sandwiched Ribbon Behind Roof!
+    // ------------------------------------------------------------
+    // Silky Porsche Signal Red paint edge slicing strictly behind the silver Porsche roofline
+    tl.to("#type-red-wrap", {
+      clipPath: "inset(0% 0% 0% 0%)",
+      duration: 0.92,
+      ease: "power3.inOut",
+    }, 5.65);
+
+    // Z-Sandwiched Swiss Datum Rule + Ribbon (z:28 — cleanly readable over red 911, occluded ONLY by Porsche roof!)
+    // Exits cleanly by 7.50s BEFORE the 7.55s dusk curtain begins!
+    tl.to("#swiss-z-plane", { autoAlpha: 1, duration: 0.20, ease: "power2.out" }, 5.82);
+    tl.to("#z-datum-rule", { scaleX: 1, duration: 0.45, ease: "expo.out" }, 5.85);
+    tl.to("#z-ribbon-text", { x: -240, duration: 1.65, ease: "power1.inOut" }, 5.85);
+    tl.to("#swiss-z-plane", { autoAlpha: 0, duration: 0.32, ease: "power2.in" }, 7.18);
+
+    // ------------------------------------------------------------
+    // STAGE B (7.55s -> 9.75s): DAYLIGHT -> ALPINE RAIN DUSK LIVE SPLIT-WIPE!
+    // ------------------------------------------------------------
+    // Driven by single stage-space splitState.x (inverse-scaled per layer in renderAt -> ZERO stair-step!)
+    tl.to(splitState, { x: STAGE_W, duration: 1.28, ease: "power3.inOut" }, 7.55);
+    tl.to(splitState, { cursorAlpha: 0.85, duration: 0.14, ease: "power2.out" }, 7.55);
+    tl.to(splitState, { cursorAlpha: 0, duration: 0.18, ease: "power2.in" }, 8.65);
+
+    // As the dusk curtain crosses the rear lightbar (~8.20s), taillights flare intensely into the storm rain!
+    tl.to("#taillight-glow", { autoAlpha: 1.00, duration: 0.55, ease: "expo.out" }, 8.20);
+
+    // ------------------------------------------------------------
+    // STAGE C (9.45s -> 11.65s): 4K VANISHING-POINT DOLLY PUSH + VOLUMETRIC LIGHT SHAFT!
+    // ------------------------------------------------------------
+    // Pinned to 50% 80% tire plane (0px tire slip!). Type y:+34 preserves generous clear sky under top header!
+    tl.to("#bg-motion",   { scale: 1.050, duration: 2.20, ease: "power2.inOut" }, 9.45);
+    tl.to("#type-motion", { scale: 1.040, y: 34, duration: 2.20, ease: "power2.inOut" }, 9.45);
+    tl.to("#car-motion",  { scale: 1.095, duration: 2.20, ease: "power2.inOut" }, 9.45);
+
+    // Diagonal volumetric overpass light shaft sweeping across the storm mist strictly BEHIND the car!
+    tl.to("#light-shaft-wrap", { autoAlpha: 1, duration: 0.35, ease: "power2.out" }, 9.60);
+    tl.to("#light-shaft-beam", { x: 1220, duration: 1.85, ease: "power2.inOut" }, 9.60);
+    tl.to("#light-shaft-wrap", { autoAlpha: 0, duration: 0.40, ease: "power2.in" }, 11.15);
+
+    // Bare Swiss lower signature fades cleanly inside safe zone (y=1172px, holds transform:none!)
+    tl.to("#end-signature", { autoAlpha: 1, y: 0, duration: 0.36, ease: "power3.out", force3D: false }, 9.95);
+
+    // ------------------------------------------------------------
+    // ACT IV (11.65s -> 13.50s): SNAPPY SUB-PIXEL REVERSE CURTAIN WIPE -> SEAMLESS DAYLIGHT LOOP!
+    // ------------------------------------------------------------
+    // Concealed under #type-white, hide #type-red so reverse wipe reveals original matte charcoal 911!
+    tl.set("#type-red-wrap", { autoAlpha: 0 }, 11.60);
+    tl.to("#end-signature", { autoAlpha: 0, y: 8, duration: 0.26, ease: "power2.in", force3D: false }, 11.60);
+
+    // Synchronized sub-pixel stage-space reverse curtain wipe (ZERO stair-step across scaling layers!)
+    tl.to(splitState, { x: 0, duration: 1.05, ease: "power3.inOut" }, 11.65);
+    tl.to(splitState, { cursorAlpha: 0.85, duration: 0.14, ease: "power2.out" }, 11.65);
+    tl.to(splitState, { cursorAlpha: 0, duration: 0.18, ease: "power2.in" }, 12.52);
+
+    // Inner motion wrappers smoothly return to scale 1.000, y 0 while camera-rig eases to exact t=0 scale 1.028!
+    tl.to(["#bg-motion", "#type-motion", "#car-motion"], {
+      scale: 1,
+      y: 0,
+      duration: 1.05,
+      ease: "power3.inOut",
+    }, 11.65);
+    tl.to("#taillight-glow", { autoAlpha: 0, duration: 0.72, ease: "power2.inOut" }, 11.75);
+    tl.to("#camera-rig", { scale: 1.028, duration: 1.05, ease: "power3.inOut" }, 11.65);
+
+    // Pixel-identical loop lock onto 00_flat_original.jpg
+    tl.to("#flat-original", { autoAlpha: 1, duration: 0.36, ease: "sine.inOut" }, 12.40);
+
+    // Pin exact 13.50s timeline length
+    tl.to({}, { duration: 0.001 }, DURATION - 0.001);
+
+    // Helper: exact inverse-scaled clip-path right inset so every layer locks to stage-space splitX!
+    function applyStageClip(el, splitX, totalScale) {
+      if (splitX <= 0.25) {
+        el.style.clipPath = "inset(0% 100% 0% 0%)";
+        return;
+      }
+      if (splitX >= STAGE_W - 0.25) {
+        el.style.clipPath = "inset(0% 0% 0% 0%)";
+        return;
+      }
+      const localX = STAGE_W * 0.5 + (splitX - STAGE_W * 0.5) / Math.max(0.01, totalScale);
+      const rightInset = clamp(STAGE_W - localX, 0, STAGE_W);
+      el.style.clipPath = `inset(0px ${rightInset.toFixed(2)}px 0px 0px)`;
+    }
+
+    // ============================================================
+    // DETERMINISTIC RENDER ENTRYPOINT: window.renderAt(t)
+    // ============================================================
+    window.renderAt = function renderAt(tRaw) {
+      const t = clamp(tRaw, 0, 1);
+      const sec = t * DURATION;
+
+      // 1. Seek single master GSAP timeline
+      tl.progress(t);
+
+      // 2. Apply mathematically locked sub-pixel Dusk Split-Wipe across all scaling layers!
+      const camScale = Number(gsap.getProperty(camRigEl, "scaleX")) || 1;
+      const bgScale = Number(gsap.getProperty(bgMotionEl, "scaleX")) || 1;
+      const typeScale = Number(gsap.getProperty(typeMotionEl, "scaleX")) || 1;
+      const carScale = Number(gsap.getProperty(carMotionEl, "scaleX")) || 1;
+      const sx = splitState.x;
+
+      applyStageClip(bgDuskEl, sx, camScale * bgScale);
+      applyStageClip(typeWhiteEl, sx, camScale * typeScale);
+      applyStageClip(carDuskEl, sx, camScale * carScale);
+      applyStageClip(rainMidWrapEl, sx, camScale);
+      applyStageClip(rainFrontWrapEl, sx, camScale);
+      applyStageClip(hdrLightWrapEl, sx, 1.0);
+      // Exact complementary left-inset clip on dark header so dark text NEVER peeks behind light dusk header!
+      hdrDarkEl.style.clipPath = sx <= 0.25 ? "none" : sx >= STAGE_W - 0.25 ? "inset(0% 0% 0% 100%)" : `inset(0px 0px 0px ${sx.toFixed(2)}px)`;
+
+      // Position split-cursor cleanly in camera-rig local coordinates so it tracks exact stage splitX
+      const cursorLocalX = STAGE_W * 0.5 + (sx - STAGE_W * 0.5) / Math.max(0.01, camScale);
+      splitCursorEl.style.transform = `translate3d(${cursorLocalX.toFixed(2)}px, 0, 0)`;
+      splitCursorEl.style.opacity = splitState.cursorAlpha.toFixed(3);
+
+      // 3. Active Triptych spotlight label highlighting (pure function of sec)
+      const activeCol = sec < 2.15 ? -1 : sec < 2.50 ? 0 : sec < 2.88 ? 1 : 2;
+      for (let i = 0; i < 3; i++) {
+        tripLbls[i].classList.toggle("is-active", i === activeCol);
+      }
+
+      // 4. Clean editorial top header labels (switch daylight to "Flat image" at 11.55s while hidden under dusk header -> ZERO snap!)
+      if (sec < 1.40 || sec >= 11.55) {
+        phaseDarkEl.textContent = "Flat image";
+      } else if (sec < 3.68) {
+        phaseDarkEl.textContent = "Three layers";
+      } else if (sec < 5.65) {
+        phaseDarkEl.textContent = "Rebuilt in code";
+      } else {
+        phaseDarkEl.textContent = "Animated in code";
+      }
+      phaseLightEl.textContent = "Dusk grade";
+
+      // 5. Keep sloped concrete guardrail clip active cleanly through Act III/IV (zero snap pop!)
+      if (sec >= 3.96) {
+        typeClipEl.style.clipPath = "polygon(0% 0%, 100% 0%, 100% 62.2%, 0% 63.8%)";
+      } else {
+        typeClipEl.style.clipPath = "none";
+      }
+
+      // 6. Volumetric Alpine Mist (breathing in Act I/IV loop + full Act III valley depth)
+      const mistOpen = (1 - smoothstep(phase(sec, 0.90, 1.35))) * 0.32;
+      const mistClose = smoothstep(phase(sec, 12.60, 13.10)) * 0.32;
+      const mistAct3 = smoothstep(phase(sec, 3.80, 4.45)) * (1 - smoothstep(phase(sec, 12.15, 12.70))) * 0.72;
+      const mistMidAlpha = Math.max(mistOpen, mistClose, mistAct3);
+      const mistFrontAlpha = smoothstep(phase(sec, 4.35, 5.00)) * (1 - smoothstep(phase(sec, 12.10, 12.65))) * 0.56;
+      const duskAmount = smoothstep(phase(sec, 7.65, 8.80)) * (1 - smoothstep(phase(sec, 11.70, 12.65)));
+
+      mistMidEl.style.opacity = mistMidAlpha.toFixed(3);
+      mistFrontEl.style.opacity = mistFrontAlpha.toFixed(3);
+      drawMist(ctxMistMid, midMistPuffs, sec, mistMidAlpha, duskAmount);
+      drawMist(ctxMistFront, frontMistPuffs, sec, mistFrontAlpha, duskAmount);
+
+      // 7. 2-Plane Alpine Storm Rain (clipped cleanly inside dusk curtain!)
+      const rainActive = sec >= 7.50 && sec <= 12.75 ? 1 : 0;
+      drawRain(ctxRainMid, midRainDrops, sec, rainActive);
+      drawRain(ctxRainFront, frontRainDrops, sec, rainActive, roadSplashes);
+
+      // 8. Snap held signature strictly to transform:none
+      if (sec >= 10.35 && sec <= 11.58) {
+        endSigEl.style.transform = "none";
+      }
+    };
+
+    // Wait for full load + decode of all native 4K 3634x4544 plates
+    const imgEls = Array.from(document.querySelectorAll("img"));
+    Promise.all(
+      imgEls.map((img) =>
+        (img.complete && img.naturalWidth > 0 ? Promise.resolve() : new Promise((res) => {
+          img.addEventListener("load", res, { once: true });
+          img.addEventListener("error", res, { once: true });
+        })).then(() => (img.decode ? img.decode().catch(() => {}) : undefined))
+      )
+    ).then(() => {
+      window.__SCENE_READY__ = true;
+      window.renderAt(0);
+
+      if (!isExport) {
+        let startTs = null;
+        let paused = false;
+        let savedT = 0;
+
+        window.addEventListener("keydown", (e) => {
+          if (e.code === "Space") {
+            paused = !paused;
+            if (!paused) startTs = performance.now() - savedT * DURATION * 1000;
+          }
+        });
+
+        function tick(now) {
+          if (startTs === null) startTs = now;
+          if (!paused) {
+            const elapsed = ((now - startTs) / 1000) % DURATION;
+            savedT = elapsed / DURATION;
+            window.renderAt(savedT);
+          }
+          requestAnimationFrame(tick);
+        }
+        requestAnimationFrame(tick);
+      }
+    });
+  </script>
+</body>
+</html>
